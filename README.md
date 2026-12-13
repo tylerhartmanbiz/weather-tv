@@ -36,8 +36,7 @@ allowed. If the file has a mistake the TV shows an error (it never quietly uses 
 
 ## Using it
 
-1. The home screen (opens on launch, or press **▲**): **Continue watching** (your ★ shows, with the
-   episode that's up next), **★ Favorites**, and **Browse**: Trending, Christmas, Comedy, Action,
+1. The home screen (opens on launch, or press **▲**): **For you**, **★ Favorites**, and **Browse**: Trending, Christmas, Comedy, Action,
    Crime, Thrillers, Horror, Sci-Fi, Romance, Animation & Family. Move over a genre to see it,
    ▼ to its posters: a grid, most popular first, that keeps loading as you scroll down (up to
    300 per genre, in `docs/browse/<genre>.json`). Genres include Adult Swim (shows first aired

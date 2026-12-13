@@ -886,11 +886,6 @@ function nearGridEnd(c) {        // within the last 2 lines of what's shown: add
 function renderHome() {
   homeEl.textContent = '';
   homeEl.classList.remove('hide');
-  const cont = favs.filter(f => f.isTv && progress[f.id]).sort((a, b) => progress[b.id].t - progress[a.id].t);
-  if (cont.length) {
-    const row = section('Continue watching', el('div', 'row'));
-    cont.forEach(f => { const p = progress[f.id]; const c = card(f, `S${p.ns} E${p.ne}`); row.append(c); needPoster(c); });
-  }
   const mine = forYou();                    // picked from what you watch, favorite and open
   if (mine.length >= 6) {
     const row = section('For you', el('div', 'row'));
