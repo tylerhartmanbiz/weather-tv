@@ -20,6 +20,7 @@ import csv
 import gzip
 import json
 import math
+import re
 import os
 import sys
 import time
@@ -44,6 +45,9 @@ GENRES = ["Action", "Adult", "Adventure", "Animation", "Biography", "Comedy", "C
 GBIT = {g: 1 << i for i, g in enumerate(GENRES)}
 
 
+ADULT_ANIMATION = set()   # filled with the Adult Swim list, which never counts as family
+
+
 def main_kind(t):
     return t["type"] in MAIN
 
@@ -66,9 +70,10 @@ ROWS = [
     {"id": "scifi", "name": "Sci-Fi & Fantasy",
      "test": lambda t: main_kind(t) and t["g"] & {"Sci-Fi", "Fantasy"} and "Family" not in t["g"]},
     {"id": "romance", "name": "Romance", "test": lambda t: main_kind(t) and "Romance" in t["g"] and not t["g"] & KIDS},
-    {"id": "family", "name": "Animation & Family",
-     "test": lambda t: main_kind(t) and "Documentary" not in t["g"] and (
-         "Family" in t["g"] or ("Animation" in t["g"] and not t["g"] & {"Action", "Crime", "Horror", "Thriller", "Drama"}))},
+    {"id": "family", "name": "Animation & Family",          # animated shows only if they're for families
+     "test": lambda t: main_kind(t) and "Documentary" not in t["g"] and t["id"] not in ADULT_ANIMATION and (
+         "Family" in t["g"] or (t["type"] == "movie" and "Animation" in t["g"]
+                                and not t["g"] & {"Crime", "Horror", "Thriller", "Drama"}))},
     {"id": "documentary", "name": "Documentaries",
      "test": lambda t: main_kind(t) and "Documentary" in t["g"] and "Comedy" not in t["g"]},
 ]
@@ -211,9 +216,28 @@ def is_standup(t, langs):
     en, other = langs
     if t["id"] in other and t["id"] not in en:
         return False
-    if t["id"] not in en and ":" not in t["title"] and t["votes"] < 3000:   # language unknown: needs a sign
-        return False
+    if t["id"] not in en and not COMEDIAN_SPECIAL.match(t["title"]):
+        return False                     # language unknown: needs the usual "Comedian Name: Title"
     return t["votes"] >= 700
+
+
+def standup_order(specials):
+    """Stand-up is topical: recent specials count much more. And one special per comedian first
+    (their best right now), then everyone's other specials, so the top is many different people."""
+    def score(t):
+        age = Y - t["year"]
+        recent = 2.2 if age <= 1 else 1.8 if age <= 3 else 1.4 if age <= 5 else 1.0 if age <= 10 else 0.6
+        return math.log10(t["votes"]) * (weighted(t, 3000, 6.8) / 10) ** 3 * recent
+    specials = sorted(specials, key=score, reverse=True)
+    first, rest, seen = [], [], set()
+    for t in specials:
+        who = re.split(r"[:,]| Live\b| Presents\b", t["title"])[0].strip().lower()
+        (rest if who in seen else first).append(t)
+        seen.add(who)
+    return first + rest
+
+
+COMEDIAN_SPECIAL = re.compile(r"^[A-Z][a-z'.\-]+(?: [A-Z][A-Za-z'.\-]+){1,2}(?::| Live\b| Presents\b)")
 
 
 def trending(days=2, top=500):
@@ -469,6 +493,10 @@ def main(path):
 
     titles = load_titles()
     langs = languages()
+    try:
+        ADULT_ANIMATION.update(adult_swim())
+    except Exception as e:  # noqa: BLE001
+        print(f"  Adult Swim list failed ({e})", file=sys.stderr)
     in_season = TODAY.month in (11, 12)
     rows = []
     for r in ROWS:
@@ -496,8 +524,7 @@ def main(path):
                 pick = [titles[i] for i in ids if i in titles and titles[i]["votes"] >= 1000]
                 pick.sort(key=lambda t: relevance(t, 5000, 7.0), reverse=True)
             elif src == "standup":
-                pick = [t for t in titles.values() if is_standup(t, langs)]
-                pick.sort(key=lambda t: relevance(t, 3000, 6.8), reverse=True)
+                pick = standup_order([t for t in titles.values() if is_standup(t, langs)])
             else:
                 pick = ranked(titles, r["test"], langs)
             items = cards(pick, FULL_ROW)

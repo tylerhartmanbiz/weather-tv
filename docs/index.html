@@ -876,7 +876,7 @@ function renderHome() {
   const cont = favs.filter(f => f.isTv && progress[f.id]).sort((a, b) => progress[b.id].t - progress[a.id].t);
   if (cont.length) {
     const row = section('Continue watching', el('div', 'row'));
-    cont.forEach(f => { const p = progress[f.id]; row.append(card(f, `S${p.ns} E${p.ne}`)); });
+    cont.forEach(f => { const p = progress[f.id]; const c = card(f, `S${p.ns} E${p.ne}`); row.append(c); needPoster(c); });
   }
   const mine = forYou();                    // picked from what you watch, favorite and open
   if (mine.length >= 6) {
@@ -885,7 +885,7 @@ function renderHome() {
   }
   if (favs.length) {
     const row = section('★ Favorites', el('div', 'row'));
-    favs.forEach(f => row.append(card(f)));
+    favs.forEach(f => { const c = card(f); row.append(c); needPoster(c); });
   }
   if (browse.length) {
     if (!browse.some(r => r.id === genre)) genre = browse[0].id;
@@ -1262,8 +1262,8 @@ function recommend(seeds, n, exclude) {   // seeds: [{entry, weight}]
 const knownPosters = new Map();
 function asItem(c) {
   const known = knownPosters.get(c.id);
-  return known || { id: c.id, title: c.title, year: String(c.year || ''), type: c.kind === 1 ? 'TV Series' : c.kind === 2 ? 'Special' : 'Movie',
-    isTv: c.kind === 1, poster: '' };
+  return known || { id: c.id, title: c.title, year: String(c.year || '') + (c.kind === 1 ? '–' : ''),
+    type: c.kind === 1 ? 'TV Series' : c.kind === 2 ? 'Special' : 'Movie', isTv: c.kind === 1, poster: '', rating: c.rating || null };
 }
 const posterQueue = [], posterCache = new Map();
 let postersBusy = 0;
