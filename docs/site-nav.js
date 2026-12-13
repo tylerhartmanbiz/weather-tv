@@ -396,7 +396,16 @@
   // 20 s before the end (the credits) and at the end. Newer app versions pass this on to the app's
   // page; older ones ignore it. Nothing else about the website is sent.
   const told = new WeakMap();
-  function tell(name) { try { (new Image()).src = '/__videotv_event__?n=' + name + '&t=' + Date.now(); } catch (x) { } }
+  function tell(name) {
+    try { (new Image()).src = '/__videotv_event__?n=' + name + '&t=' + Date.now(); } catch (x) { }   // newer app
+    // Every app version since Nov 2026: three quick "possible video" reports of an address on the
+    // app's own site that is never a video. The app checks and rejects each one and tells its page
+    // ("checking"); three in a row is the signal. Nothing about the website is sent.
+    const t = Date.now();
+    for (let i = 0; i < 3; i++) setTimeout(() => {
+      try { (new Image()).src = '/__videotv_found__?u=' + encodeURIComponent('https://tylerhartmanbiz.github.io/weather-tv/signal/' + name + '-' + t + '-' + i); } catch (x) { }
+    }, i * 60);
+  }
   document.addEventListener('timeupdate', ev => {
     const v = ev.target;
     if (!isMovie(v) || v.paused) return;

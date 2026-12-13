@@ -484,6 +484,14 @@ let pendingOpen = null;
 window.siteEvent = ev => {
   // The video in the website is ending (sent by site-nav.js through the app): next episode?
   if (ev.type === 'page' && (ev.name === 'nearend' || ev.name === 'ended')) { startUpNext('site', ev.name === 'ended' ? 5 : 10); return; }
+  // The same signal through what every app has: site-nav.js reports three "possible videos" that the
+  // app checks and rejects; three "checking" in a few seconds, late in an episode, = it's ending.
+  if (ev.type === 'checking') {
+    const now = Date.now();
+    checks = checks.filter(t => now - t < 4000); checks.push(now);
+    if (checks.length >= 3 && watching && watching.isTv && now - siteShownAt >= nearEndAfterMs()) { checks = []; startUpNext('site', 10); }
+  }
+  if (ev.type === 'shown') { siteShownAt = Date.now(); checks = []; }
   if (ev.type === 'key' && upNext && upNext.where === 'site') {
     if (ev.key === 'ok' && ev.down && !ev.repeat) { playNext(); return; }
     if (ev.key === 'back' && !ev.down) { cancelUpNext(); return; }
@@ -640,7 +648,12 @@ video.addEventListener('error', () => { if (screen !== 'loader' && !hls) recover
 // 20 s before an episode ends (the credits) a "Next episode" box counts down; OK plays it now,
 // Back keeps watching. Works in the app's player, and in the website when the app passes on
 // "the video is ending" (site-nav.js -> app -> here; app versions from Dec 2026).
-let upNext = null, watching = null, autoNextPending = false;
+let upNext = null, watching = null, autoNextPending = false, checks = [], siteShownAt = 0;
+function nearEndAfterMs() {        // the signal only counts once the episode could be near its end
+  const ep = watching && (pick.episodes || []).find(e => e.episode === watching.episode && pick.season === watching.season);
+  const mins = (ep && ep.runtime) || (current && current.runtime ? current.runtime / 60 : 0) || 22;
+  return Math.max(5, mins * 0.5) * 60000;
+}
 const AUTOPLAY_SECONDS = 10;
 function nextOfWatching() {
   const w = watching;

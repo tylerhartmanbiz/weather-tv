@@ -1,7 +1,10 @@
 # Notes for Claude
 
-## Updates must be live whenever possible (the owner's standing rule)
-The owner does not want to reinstall the APK. Put every change that *can* be live in `docs/`
+## Everything must be live: NO app reinstalls, ever (the owner's standing rule)
+The owner will not download or reinstall the APK again. Every feature must work with the app
+already on the TV (built Nov 27 2026, commit 6436764, or the Nov 26 one). Never ship something
+that needs a newer APK: find a way with what that app already offers (below), even if roundabout.
+App changes may still be pushed for the future, but nothing may depend on them. Put every change that *can* be live in `docs/`
 (served by GitHub Pages and read by the TV at launch / Menu ☰):
 `docs/index.html` (all screens), `docs/site-control.js` (remote on the video website),
 `docs/site-nav.js` (script put into the website), `docs/browse.json` (home rows, built by
@@ -9,12 +12,18 @@ The owner does not want to reinstall the APK. Put every change that *can* be liv
 `docs/videos.json` `allowedHosts` is a live list of extra hosts the app's page may reach
 (currently Wikidata / Wikipedia / Wikimedia images for movie details and cast photos).
 The app also takes live settings from `site-control.js` (`op=settings`: timeoutMin, sniff).
-The app passes "page" events from `site-nav.js` (a request to `/__videotv_event__?n=<name>`
-in the website) to the app's page as `{type:'page', name}`: used for autoplay (nearend/ended).
+Newer APKs (Dec 2026, not installed) also pass `/__videotv_event__?n=<name>` as `{type:'page'}`
+events; site-nav.js sends both, the page handles both.
 `browse.py` ranks with IMDb's datasets (datasets.imdbws.com) and writes `docs/browse/catalog.json`
 for the app's own recommendations (For you / More like this).
-Only touch `app/` when something truly cannot be done from `docs/`, say so up front, and
-prefer adding a small generic capability to the app so later changes can be live again.
+What the installed app offers the live files: api/fetch (data hosts), api/store, api/open,
+api/site ops (hello, center, cursor, move, tap, down, up, scroll, hint, close, focus, navscript,
+key, settings), site-nav.js injected into every frame of the website, events to the app's page
+(shown, visible, loaded, key, checking, rejected, result), and docs/videos.json allowedHosts.
+Website -> app's page signals: site-nav.js reports `/__videotv_found__?u=<https URL on
+tylerhartmanbiz.github.io/weather-tv/signal/...>`; the app checks and rejects it and sends
+"checking" to the page (autoplay uses three in a row). Never report a .mp4 URL that way (it
+would be accepted as the video).
 
 ## Workflow
 - Push finished changes straight to `main` (no PR, don't ask). `docs/` is live as soon as Pages deploys.
