@@ -20,10 +20,11 @@ What the installed app offers the live files: api/fetch (data hosts), api/store,
 api/site ops (hello, center, cursor, move, tap, down, up, scroll, hint, close, focus, navscript,
 key, settings), site-nav.js injected into every frame of the website, events to the app's page
 (shown, visible, loaded, key, checking, rejected, result), and docs/videos.json allowedHosts.
-Website -> app's page signals: site-nav.js reports `/__videotv_found__?u=<https URL on
-tylerhartmanbiz.github.io/weather-tv/signal/...>`; the app checks and rejects it and sends
-"checking" to the page (autoplay uses three in a row). Never report a .mp4 URL that way (it
-would be accepted as the video).
+Website -> app's page signals (every app version): site-nav.js requests a non-existent
+`https://tylerhartmanbiz.github.io/weather-tv/signal/<name>-<time>-<i>.m3u8`; the app notices
+every .m3u8 request, checks it, rejects it (404) and sends "checking" to the page (autoplay
+uses three in a row). Never use .mp4 for this (an .mp4 is accepted without being fetched) and
+never create files under docs/signal/.
 
 ## Workflow
 - Push finished changes straight to `main` (no PR, don't ask). `docs/` is live as soon as Pages deploys.

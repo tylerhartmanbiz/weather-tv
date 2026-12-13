@@ -398,12 +398,12 @@
   const told = new WeakMap();
   function tell(name) {
     try { (new Image()).src = '/__videotv_event__?n=' + name + '&t=' + Date.now(); } catch (x) { }   // newer app
-    // Every app version since Nov 2026: three quick "possible video" reports of an address on the
-    // app's own site that is never a video. The app checks and rejects each one and tells its page
+    // Every app version: three quick requests for .m3u8 addresses on the app's own site that don't
+    // exist. The app notices any .m3u8 request, checks it (not a video: rejected) and tells its page
     // ("checking"); three in a row is the signal. Nothing about the website is sent.
     const t = Date.now();
     for (let i = 0; i < 3; i++) setTimeout(() => {
-      try { (new Image()).src = '/__videotv_found__?u=' + encodeURIComponent('https://tylerhartmanbiz.github.io/weather-tv/signal/' + name + '-' + t + '-' + i); } catch (x) { }
+      try { (new Image()).src = 'https://tylerhartmanbiz.github.io/weather-tv/signal/' + name + '-' + t + '-' + i + '.m3u8'; } catch (x) { }
     }, i * 60);
   }
   document.addEventListener('timeupdate', ev => {
