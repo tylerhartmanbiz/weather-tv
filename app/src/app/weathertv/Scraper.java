@@ -872,6 +872,11 @@ final class Scraper {
                 if ("data".equals(scheme) || "blob".equals(scheme)) return null;
                 String host = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
                 String path = u.getPath() == null ? "" : u.getPath().toLowerCase(Locale.ROOT);
+                if ("/__videotv_event__".equals(path)) {       // site-nav.js (live): e.g. "the video is ending"
+                    String n = u.getQueryParameter("n");
+                    if (n != null && n.matches("[a-z]{1,20}")) emit("page", "\"name\":\"" + n + "\"");
+                    return blocked();
+                }
                 if ("/__videotv_found__".equals(path)) {       // reported by SNIFF_JS or site-nav.js (live)
                     String f = u.getQueryParameter("u");
                     if (f != null && f.startsWith("https://")) note(session, f, null, "hidden playlist, seen by the page hook");

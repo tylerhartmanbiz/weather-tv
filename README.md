@@ -42,15 +42,21 @@ allowed. If the file has a mistake the TV shows an error (it never quietly uses 
    ▼ to its posters: a grid, most popular first, that keeps loading as you scroll down (up to
    300 per genre, in `docs/browse/<genre>.json`). Genres include Adult Swim (shows first aired
    there) and Stand-Up (comedy specials). Or type a title: IMDb results appear as you type.
-   The genre rows are rebuilt daily by `browse.py` (GitHub Action *Home screen rows*) from
-   Wikipedia's most-read pages (Trending), Wikidata (genres) and IMDb's public search (posters).
-   Edit the rows at the top of `browse.py`.
-   A title's page: description, cast with photos (◀ ▶ to scroll), director, genres, runtime,
-   each episode's description / air date / length, and **More like this** (OK opens it, Back
-   returns). TV details come from TVmaze; movie details from Wikidata + Wikipedia (the app may
-   reach those hosts because `docs/videos.json` lists them).
-   TV shows remember the episodes you opened: ✓ Watched in the episode picker, and the show
-   opens on the next episode (▶ Up next).
+   The rows are rebuilt daily by `browse.py` (GitHub Action *Home screen rows*). Ranking uses
+   IMDb's official free data files (datasets.imdbws.com: every title's genres, year, rating and
+   number of votes): how many people watched and rated it, how well (pulled toward the average
+   until enough people voted), and how recent. Kids' titles stay out of adult genres; titles not
+   in English (Wikidata's original language) need a very large audience. Trending = Wikipedia's
+   most-read films / shows (released ones). Stand-Up = IMDb TV specials that are only Comedy.
+   Shows get **NEW SEASON** / **NEW EPISODE** badges (TVmaze). Posters: IMDb's public search.
+   **For you** (home) and **More like this** (title page) come from `docs/browse/catalog.json`
+   (~25k well-known titles): the same kind of title, the same mix of genres, a similar era, well
+   liked by many people, based on what you open, favorite and watch.
+   A title's page: the first screen has the title, rating, description and **▶ Play** (it
+   says which episode), then season tabs (premiere month, NEW) and episode picture cards (air
+   date, ✓ watched, UP NEXT, coming soon). Scroll down for the cast and More like this.
+   Autoplay: 20 s before an episode ends a "Next episode" countdown starts (OK = now, Back =
+   keep watching): in the app's player, and in the website with the Dec 2026 app.
 2. Pick one: poster, rating, description, cast. TV shows get **Season / Episode** pickers
    (◀ ▶ to change, with episode names).
 3. **▶ Open**: the TV shows the video website (in a sandbox, see Safety). Use it like a

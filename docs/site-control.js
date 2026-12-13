@@ -36,8 +36,8 @@
     multiPressMs: 400,        // OK presses this close together count as a triple press (switch mode)
     modeHintMs: 3500,         // how long the "button mode" / "cursor mode" note shows
     startMode: 'cursor',      // 'buttons' or 'cursor': the mode the website opens in
-    buttonsAfterMs: 10000,    // ...then button mode this long after it starts loading (null = never;
-                              //    not if you already switched yourself with OK x3)
+    buttonsAfterMs: 15000,    // ...then button mode this long after the page has loaded (appeared)
+                              //    (null = never; not if you already switched yourself with OK x3)
     backTwiceMs: 2000,        // Back closes the website only when pressed twice within this long
     // Sent to the app (newer app versions; older ones ignore it):
     timeoutMin: 0,            // close the website by itself after this many minutes (0 = never)
@@ -139,7 +139,7 @@
     return true;
   }
 
-  let modeTimer = null, switchedByHand = false, backAt = 0;
+  let modeTimer = null, switchedByHand = false, backAt = 0, modeTimerStarted = false;
   // Back closes the website only when pressed twice (one press could be a mistake).
   function backPressed() {
     const now = Date.now();
@@ -163,17 +163,21 @@
       if (s && s.nav && !s.navReady) sendNav();
       if (S.startMode === 'buttons' && s && s.nav && s.navReady) setMode('buttons');
     });
-    clearTimeout(modeTimer); switchedByHand = false; backAt = 0;
+    clearTimeout(modeTimer); switchedByHand = false; backAt = 0; modeTimerStarted = false;
+    if (S.hint) cmd('hint', { text: S.hint });
+  }
+
+  let autoTimer = null;
+  function startButtonsTimer() {
+    clearTimeout(modeTimer);
     if (S.buttonsAfterMs != null) modeTimer = setTimeout(() => {
       if (switchedByHand || mode === 'buttons' || !state.open || !(state.nav && state.navReady)) return;
       if (holding) cmd('up');
       setMode('buttons');
     }, S.buttonsAfterMs);
-    if (S.hint) cmd('hint', { text: S.hint });
   }
-
-  let autoTimer = null;
-  function onVisible() {         // the website's page just appeared
+  function onVisible() {         // the website's page just appeared (loaded)
+    if (!modeTimerStarted) { modeTimerStarted = true; startButtonsTimer(); }
     if ((!S.autoClick && !S.autoHold) || autoDone) return;
     autoDone = true;
     clearTimeout(autoTimer);

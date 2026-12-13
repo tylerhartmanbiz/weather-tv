@@ -52,6 +52,9 @@
   .card:focus .ct { color: #fff; }
   .card .badge { position: absolute; left: .4rem; top: .4rem; background: #f5c518; color: #000; font-weight: 700;
                  font-size: .75rem; padding: .05rem .45rem; border-radius: .3rem; }
+  .card .badge.new { background: #e50914; color: #fff; font-weight: 800; letter-spacing: .03em; }
+  .card .cm { font-size: .75rem; color: #7d8794; margin-top: .1rem; }
+  .card:focus .cm { color: #c9d0d8; }
   .chips { flex-wrap: wrap; }
   /* the chosen genre: a grid that goes down the page, most popular first */
   #home .row.genre { flex-wrap: wrap; overflow: visible; row-gap: 1.3rem; padding-bottom: 2rem; }
@@ -63,20 +66,72 @@
   .chip.on { border-color: #555e6b; color: #fff; background: #1d222a; }
   .chip:focus { border-color: #f5c518; color: #fff; }
   #home .empty { color: #555e6b; font-size: .9rem; padding: 1rem 0; }
-  #epmark { color: #f5c518; font-size: .9rem; font-weight: 600; white-space: nowrap; }
-  #epmark.seen { color: #7fd18b; }
-  /* details */
-  #detail { display: grid; grid-template-columns: 22vw 1fr; gap: 2.5rem; padding: 3rem 4rem; box-sizing: border-box;
-            overflow-y: auto; scrollbar-width: none; align-items: start; }
+  /* details: a hero screen (backdrop, all the info, Play) and, below it, cast + more like this */
+  #detail { overflow-y: auto; scrollbar-width: none; padding: 0; }
   #detail::-webkit-scrollbar { display: none; }
-  #poster { width: 100%; aspect-ratio: 2/3; object-fit: cover; border-radius: .8rem; background: #161a20; }
-  #dbody { min-width: 0; padding-bottom: 3rem; }
-  #dsub { color: #9aa4b1; font-size: .95rem; margin: -.4rem 0 1rem; }
-  #epinfo { max-width: 70ch; margin: -.2rem 0 1.2rem; }
-  #epinfo .eh { font-weight: 600; font-size: 1rem; }
-  #epinfo .em { color: #9aa4b1; font-size: .85rem; margin: .15rem 0 .35rem; }
-  #epinfo .es { color: #c9d0d8; font-size: .95rem; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 4;
-                -webkit-box-orient: vertical; overflow: hidden; }
+  #dhero { position: relative; min-height: 54vh; padding: 5vh 4vw 1.5vh; box-sizing: border-box; }
+  #detail.movie #dhero { min-height: 84vh; }
+  #dbg { position: absolute; inset: 0 0 auto auto; width: 72vw; height: 78vh; overflow: hidden; z-index: 0; }
+  #dbg img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; opacity: .55;
+             -webkit-mask-image: linear-gradient(to left, #000 45%, transparent), linear-gradient(to top, transparent, #000 35%);
+             -webkit-mask-composite: source-in; mask-composite: intersect; }
+  #dbg.blur img { filter: blur(26px) saturate(1.2); transform: scale(1.15); opacity: .4; }
+  #poster { position: absolute; right: 5vw; top: 7vh; height: 52vh; aspect-ratio: 2/3; object-fit: cover;
+            border-radius: .8rem; box-shadow: 0 1rem 3rem rgba(0,0,0,.6); z-index: 1; }
+  #dinfo { position: relative; z-index: 2; max-width: 56vw; }
+  #detail.movie #dinfo { max-width: 52vw; }
+  #dtitle { font-size: 2.4rem; margin: 0; line-height: 1.1; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
+  #dmeta { color: #c9d0d8; margin: .6rem 0 .7rem; display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: center; font-size: 1rem; }
+  #dmeta .rating { color: #f5c518; font-weight: 700; }
+  #dmeta .new { background: #e50914; color: #fff; font-weight: 800; font-size: .75rem; padding: .1rem .5rem; border-radius: .3rem; letter-spacing: .04em; }
+  .pills { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .8rem; }
+  .pill { background: rgba(29,34,42,.8); border: 1px solid #2a313b; border-radius: 999px; padding: .15rem .8rem; font-size: .85rem; }
+  #dplot { font-size: 1.05rem; line-height: 1.45; margin: 0 0 .5rem; color: #e1e5ea;
+           display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  #detail.movie #dplot { -webkit-line-clamp: 5; }
+  #dsub { color: #9aa4b1; font-size: .9rem; margin: 0 0 .9rem; }
+  #dactions { display: flex; gap: 1rem; align-items: center; margin: .8rem 0 .5rem; overflow: visible; padding: 0; }
+  #openBtn { font-size: 1.25rem; font-weight: 800; padding: .65rem 2rem; border-radius: .6rem; border: 3px solid transparent;
+             background: #f5c518; color: #000; outline: none; white-space: nowrap; }
+  #openBtn:focus { border-color: #fff; box-shadow: 0 0 0 .3rem rgba(245,197,24,.45); transform: scale(1.04); }
+  #favBtn { display: inline-flex; align-items: center; gap: .5rem; background: rgba(22,26,32,.85); border: 3px solid #2a313b;
+            border-radius: .6rem; padding: .55rem 1.2rem; outline: none; font-size: 1.05rem; white-space: nowrap; }
+  #favBtn:focus { border-color: #f5c518; }
+  #favBtn .star { font-size: 1.25rem; color: #9aa4b1; }
+  #favBtn.on .star { color: #f5c518; }
+  #dstatus { color: #9aa4b1; font-size: .9rem; min-height: 1.2em; }
+  #dstatus b { color: #7fd18b; font-weight: 600; }
+  /* episodes: season tabs + picture cards */
+  #dtv { position: relative; z-index: 2; padding: 0 4vw; }
+  #seasons { gap: .6rem; margin-bottom: .6rem; }
+  .season { flex: none; outline: none; padding: .35rem .9rem; border-radius: .5rem; border: 2px solid #2a313b;
+            background: #161a20; color: #c9d0d8; font-size: .95rem; text-align: center; line-height: 1.2; }
+  .season small { display: block; color: #7d8794; font-size: .7rem; }
+  .season.on { border-color: #555e6b; color: #fff; background: #1d222a; }
+  .season:focus { border-color: #f5c518; color: #fff; }
+  .season .nw { color: #ff5a5f; font-weight: 800; font-size: .65rem; letter-spacing: .05em; }
+  #episodes { gap: 1rem; margin-bottom: .4rem; }
+  .ep { flex: none; width: 15.5vw; outline: none; }
+  .ep .shot { position: relative; width: 100%; aspect-ratio: 16/9; border-radius: .5rem; overflow: hidden; background: #1d222a;
+              border: 3px solid transparent; box-sizing: border-box; }
+  .ep .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ep .shot .num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 2.2rem;
+                   font-weight: 800; color: #3a424e; }
+  .ep:focus .shot { border-color: #f5c518; }
+  .ep .tag { position: absolute; left: .35rem; top: .35rem; font-size: .7rem; font-weight: 800; padding: .1rem .45rem; border-radius: .3rem; }
+  .ep .tag.next { background: #f5c518; color: #000; }
+  .ep .tag.seen { background: rgba(0,0,0,.7); color: #7fd18b; }
+  .ep .tag.new { left: auto; right: .35rem; background: #e50914; color: #fff; }
+  .ep.soon .shot img { filter: grayscale(1) brightness(.5); }
+  .ep .soonlbl { position: absolute; inset: auto 0 0 0; background: rgba(0,0,0,.7); color: #fff; font-size: .75rem; padding: .2rem .4rem; }
+  .ep .bar { position: absolute; left: 0; bottom: 0; height: .25rem; background: #e50914; }
+  .ep .et { font-size: .85rem; margin-top: .3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #c9d0d8; }
+  .ep:focus .et { color: #fff; }
+  .ep .ed { font-size: .72rem; color: #7d8794; }
+  #epinfo { font-size: .9rem; color: #c9d0d8; line-height: 1.4; min-height: 2.8em; max-width: 80ch;
+            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 1.4rem; }
+  /* below: cast + more like this */
+  #dbelow { padding: 1rem 4vw 3rem; position: relative; z-index: 2; }
   .drow { display: flex; gap: .9rem; overflow: hidden; padding: .35rem; margin: 0 -.35rem 1.2rem; }
   .person { flex: none; width: 7.2rem; outline: none; text-align: center; }
   .person .pp { width: 6.4rem; height: 6.4rem; border-radius: 50%; object-fit: cover; object-position: 50% 20%;
@@ -85,34 +140,16 @@
   .person .n { font-size: .85rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .person .c { font-size: .75rem; color: #9aa4b1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .person:focus .n { color: #fff; }
-  .drow .card { width: 8vw; }
-  #dtitle { font-size: 2.2rem; margin: 0; line-height: 1.15; }
-  #dmeta { color: #9aa4b1; margin: .5rem 0 1rem; display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; font-size: 1rem; }
-  #dmeta .id { font-family: ui-monospace, Menlo, monospace; background: #1d222a; border: 1px solid #2a313b; border-radius: .3rem; padding: 0 .5rem; color: #e8ebef; }
-  #dmeta .rating { color: #f5c518; font-weight: 600; }
-  .pills { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
-  .pill { background: #1d222a; border: 1px solid #2a313b; border-radius: 999px; padding: .2rem .8rem; font-size: .9rem; }
-  .pill.tv { border-color: #f5c518; color: #f5c518; }
-  #dplot { font-size: 1.1rem; line-height: 1.5; margin: 0 0 1.2rem; max-width: 70ch;
-           display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
-  #epick { display: flex; flex-direction: column; align-items: flex-start; gap: .8rem; margin-bottom: 1.2rem; }
-  .sel { display: flex; align-items: center; gap: .6rem; background: #161a20; border: 3px solid #2a313b;
-         border-radius: .7rem; padding: .5rem 1rem; outline: none; font-size: 1.15rem; min-width: 9rem; }
-  .sel:focus { border-color: #f5c518; }
-  #favBtn { display: inline-flex; margin-bottom: .8rem; font-size: 1.05rem; }
-  #favBtn .star { font-size: 1.3rem; color: #9aa4b1; }
-  #favBtn.on .star { color: #f5c518; }
+  .drow .card { width: 11vw; }
   #results li.head { color: #f5c518; font-weight: 700; padding: .2rem .8rem; border: 0; }
   #results .fav { color: #f5c518; }
-  .sel .lbl { color: #9aa4b1; font-size: .9rem; }
-  .sel .val { font-weight: 700; min-width: 1.6rem; text-align: center; }
-  .sel .arr { color: #555e6b; }
-  .sel:focus .arr { color: #f5c518; }
-  #eptitle { color: #9aa4b1; font-size: .95rem; max-width: 22rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #openBtn { font-size: 1.3rem; font-weight: 700; padding: .7rem 2.2rem; border-radius: .7rem; border: 3px solid transparent;
-             background: #f5c518; color: #000; outline: none; margin-bottom: 1.5rem; }
-  #openBtn:focus { border-color: #fff; box-shadow: 0 0 0 .3rem rgba(245,197,24,.35); }
   h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: #9aa4b1; margin: 0 0 .6rem; }
+  /* the "next episode" countdown in the player */
+  #upnext { position: fixed; right: 3vw; bottom: 8vh; background: rgba(13,15,18,.92); border: 2px solid #2a313b; border-radius: .8rem;
+            padding: 1rem 1.3rem; max-width: 30vw; z-index: 5; }
+  #upnext .h { color: #9aa4b1; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; }
+  #upnext .t { font-size: 1.2rem; font-weight: 700; margin: .3rem 0 .6rem; }
+  #upnext .k { color: #9aa4b1; font-size: .85rem; }
   /* loading / buffering */
   #loader { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem; text-align: center; }
   #ltitle { font-size: 1.8rem; font-weight: 700; }
@@ -135,24 +172,33 @@
 </div><div id="home"></div></div>
 
 <div id="detail" class="overlay hide">
-  <img id="poster" alt="">
-  <div id="dbody">
-    <h2 id="dtitle"></h2>
-    <div id="dmeta"></div>
-    <div id="dpills" class="pills"></div>
-    <p id="dplot"></p>
-    <div id="dsub"></div>
-    <div class="sel" id="favBtn" tabindex="0"><span class="star">☆</span><span class="ftxt">Add to favorites</span></div>
-    <div id="epick" class="hide">
-      <div class="sel" id="selSeason" tabindex="0"><span class="lbl">Season</span><span class="arr">◀</span><span class="val" id="vSeason">1</span><span class="arr">▶</span></div>
-      <div class="sel" id="selEpisode" tabindex="0"><span class="lbl">Episode</span><span class="arr">◀</span><span class="val" id="vEpisode">1</span><span class="arr">▶</span><span id="epmark"></span><span id="eptitle"></span></div>
+  <div id="dhero">
+    <div id="dbg"><img id="dbgimg" alt="" onerror="this.style.visibility='hidden'"></div>
+    <img id="poster" alt="" onerror="this.style.display='none'">
+    <div id="dinfo">
+      <h2 id="dtitle"></h2>
+      <div id="dmeta"></div>
+      <div id="dpills" class="pills"></div>
+      <p id="dplot"></p>
+      <div id="dsub"></div>
+      <div id="dactions" class="drow">
+        <button id="openBtn" tabindex="0">▶ Play</button>
+        <div id="favBtn" tabindex="0"><span class="star">☆</span><span class="ftxt">Favorite</span></div>
+      </div>
+      <div id="dstatus"></div>
     </div>
-    <div id="epinfo" class="hide"><div class="eh"></div><div class="em"></div><div class="es"></div></div>
-    <button id="openBtn">▶ Open</button>
+  </div>
+  <div id="dtv" class="hide">
+    <div id="seasons" class="drow"></div>
+    <div id="episodes" class="drow"></div>
+    <div id="epinfo"></div>
+  </div>
+  <div id="dbelow">
     <div id="dcastwrap"><h3>Cast</h3><div id="cast" class="drow"></div></div>
     <div id="dmorewrap"><h3>More like this</h3><div id="more" class="drow"></div></div>
   </div>
 </div>
+<div id="upnext" class="hide"><div class="h">Next episode</div><div class="t"></div><div class="k"></div></div>
 
 <div id="loader" class="overlay hide">
   <div id="ltitle"></div>
@@ -276,25 +322,38 @@ const TITLE_Q = `query($id: ID!) { title(id: $id) {
 // cast and description. IMDb's own details service often refuses apps, so it's only a fallback.
 const TVMAZE = 'https://api.tvmaze.com';
 const plain = html => txt(new DOMParser().parseFromString(String(html || ''), 'text/html').body.textContent, 1000);
-let maze = { id: null, show: null };
+let maze = { id: null, show: null, images: null };
 async function mazeShow(id) {
   if (maze.id !== id) {
     const s = await getJson(`${TVMAZE}/lookup/shows?imdb=${id}`);
     if (!Number.isInteger(s.id)) throw new Error('not on TVmaze');
-    maze = { id, show: await getJson(`${TVMAZE}/shows/${s.id}?embed[]=episodes&embed[]=cast`) };
+    maze = { id, show: await getJson(`${TVMAZE}/shows/${s.id}?embed[]=episodes&embed[]=cast&embed[]=seasons`), images: null };
+    try { maze.images = await getJson(`${TVMAZE}/shows/${s.id}/images`); } catch (e) { maze.images = []; }
   }
   return maze.show;
 }
+const today = () => new Date().toISOString().slice(0, 10);
+const daysAgo = d => (Date.now() - new Date(d + 'T12:00:00').getTime()) / 864e5;
 async function mazeTitle(id) {
   const s = await mazeShow(id), emb = s._embedded || {}, eps = emb.episodes || [];
   const seasonNumbers = [...new Set(eps.map(e => e.season).filter(n => Number.isInteger(n) && n > 0 && n < 1000))].sort((a, b) => a - b);
+  // The widest background picture (16:9 scenes from the show), for the top of the page.
+  const bgs = (maze.images || []).filter(i => i.type === 'background' && i.resolutions);
+  const bg = bgs.sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0))[0];
+  const bgUrl = bg ? imgUrl(((bg.resolutions.original || bg.resolutions.medium) || {}).url) : '';
+  const seasonInfo = {};
+  for (const x of emb.seasons || []) if (Number.isInteger(x.number)) seasonInfo[x.number] = { premiere: txt(x.premiereDate, 10), end: txt(x.endDate, 10) };
+  const aired = eps.filter(e => e.airdate && e.airdate <= today());
+  const last = aired[aired.length - 1];
   return {
     id, title: txt(s.name, 200), type: 'TV Series', isTv: true,   // year: keep IMDb's
-    seasons: seasonNumbers.length, seasonNumbers, episodes: eps.length || null,
+    seasons: seasonNumbers.length, seasonNumbers, seasonInfo, episodes: eps.length || null,
     runtime: (s.averageRuntime || s.runtime) ? (s.averageRuntime || s.runtime) * 60 : null,
-    rating: (s.rating || {}).average, plot: plain(s.summary), poster: imgUrl((s.image || {}).original),
+    rating: (s.rating || {}).average, plot: plain(s.summary), poster: imgUrl((s.image || {}).original), backdrop: bgUrl,
+    network: txt(((s.network || s.webChannel) || {}).name, 40), status: txt(s.status, 20),
+    lastAired: last ? txt(last.airdate, 10) : '',
     genres: (s.genres || []).map(g => txt(g, 30)).slice(0, 5),
-    cast: (emb.cast || []).slice(0, 15).map(c => ({
+    cast: (emb.cast || []).slice(0, 20).map(c => ({
       name: txt((c.person || {}).name, 100), character: txt((c.character || {}).name, 100),
       photo: imgUrl(((c.person || {}).image || {}).medium),
     })).filter(c => c.name),
@@ -304,7 +363,8 @@ async function mazeEpisodes(id, season) {
   const s = await mazeShow(id);
   return ((s._embedded || {}).episodes || []).filter(e => e.season === season && Number.isInteger(e.number))
     .map(e => ({ episode: e.number, title: txt(e.name, 120), summary: plain(e.summary).slice(0, 700),
-                 airdate: txt(e.airdate, 10), runtime: Number.isFinite(e.runtime) ? e.runtime : null }));
+                 airdate: txt(e.airdate, 10), runtime: Number.isFinite(e.runtime) ? e.runtime : null,
+                 image: imgUrl(((e.image || {}).medium) || '') }));
 }
 
 // Movies: Wikidata (cast with photos, director, genres, runtime) + Wikipedia's summary as the
@@ -422,6 +482,13 @@ async function imdbEpisodes(id, season) {
 })();
 let pendingOpen = null;
 window.siteEvent = ev => {
+  // The video in the website is ending (sent by site-nav.js through the app): next episode?
+  if (ev.type === 'page' && (ev.name === 'nearend' || ev.name === 'ended')) { startUpNext('site', ev.name === 'ended' ? 5 : 10); return; }
+  if (ev.type === 'key' && upNext && upNext.where === 'site') {
+    if (ev.key === 'ok' && ev.down && !ev.repeat) { playNext(); return; }
+    if (ev.key === 'back' && !ev.down) { cancelUpNext(); return; }
+    if (ev.key === 'ok' || ev.key === 'back') return;
+  }
   if (ev.type === 'result') {
     if (pendingOpen) { pendingOpen(ev.data); pendingOpen = null; }
     setTimeout(writeFavCookies, 1500); setTimeout(writeFavCookies, 5000);   // the website's close wiped them
@@ -569,7 +636,60 @@ function play(i) {   // the default video list (videos.json)
 
 video.addEventListener('playing', () => { msg.style.display = 'none'; });
 video.addEventListener('error', () => { if (screen !== 'loader' && !hls) recover(null); });   // .mp4 / native HLS
+// ---------- autoplay: the next episode, like Netflix ----------
+// 20 s before an episode ends (the credits) a "Next episode" box counts down; OK plays it now,
+// Back keeps watching. Works in the app's player, and in the website when the app passes on
+// "the video is ending" (site-nav.js -> app -> here; app versions from Dec 2026).
+let upNext = null, watching = null, autoNextPending = false;
+const AUTOPLAY_SECONDS = 10;
+function nextOfWatching() {
+  const w = watching;
+  if (!w || !w.isTv) return null;
+  const p = progress[w.id];
+  if (!p || (p.ns === w.season && p.ne === w.episode)) return null;      // that was the last one
+  return { season: p.ns, episode: p.ne };
+}
+function startUpNext(where, secs) {
+  if (upNext) return;
+  const n = nextOfWatching();
+  if (!n) return;
+  const ep = n.season === pick.season && (pick.episodes || []).find(e => e.episode === n.episode);
+  const name = `S${n.season} E${n.episode}${ep && ep.title ? ' · ' + ep.title : ''}`;
+  upNext = { where, n, name, left: secs || AUTOPLAY_SECONDS, timer: null };
+  const tick = () => {
+    if (!upNext) return;
+    const line = `Next episode: ${name} — playing in ${upNext.left} s   ·   OK = play now   ·   Back = keep watching`;
+    if (where === 'site') fetch('api/site?op=hint&text=' + encodeURIComponent(line), { cache: 'no-store' }).catch(() => {});
+    else { $('upnext').classList.remove('hide'); $('upnext').querySelector('.t').textContent = name;
+           $('upnext').querySelector('.k').textContent = `Playing in ${upNext.left} s · OK play now · Back keep watching`; }
+    if (upNext.left-- <= 0) return playNext();
+    upNext.timer = setTimeout(tick, 1000);
+  };
+  tick();
+}
+function cancelUpNext() {
+  if (!upNext) return;
+  clearTimeout(upNext.timer);
+  if (upNext.where === 'site') fetch('api/site?op=hint&text=', { cache: 'no-store' }).catch(() => {});
+  $('upnext').classList.add('hide');
+  upNext = null;
+}
+function playNext() {
+  if (!upNext) return;
+  const { n, where } = upNext;
+  cancelUpNext();
+  if (watching && (!current || current.id !== watching.id)) current = { ...watching };
+  pick.season = n.season; pick.episode = n.episode;
+  if (where === 'site') {                  // close the website; openVideo continues with the next one
+    autoNextPending = true;
+    fetch('api/site?op=close', { cache: 'no-store' }).catch(() => {});
+  } else { stopVideo(); openVideo(); }
+}
+video.addEventListener('timeupdate', () => {
+  if (opened && opened.isTv && isFinite(video.duration) && video.duration > 300 && video.duration - video.currentTime <= 20 && !video.paused) startUpNext('player');
+});
 video.addEventListener('ended', () => {
+  if (opened && opened.isTv && nextOfWatching()) { if (!upNext) startUpNext('player', 5); return; }
   if (opened && opened.isTv && progress[opened.id]) { const p = progress[opened.id]; pick.season = p.ns; pick.episode = p.ne; loadEpisodes(); }
   if (opened) { stopVideo(); openDetail(opened); }
   else if (videos.length) play(index + 1);
@@ -692,24 +812,29 @@ function renderFav() {
 const homeEl = $('home');
 const cleanItems = (list, max) => (list || []).filter(x => x && IMDB_ID.test(String(x.id))).slice(0, max).map(x => ({
   id: x.id, title: txt(x.title, 200), year: txt(x.year, 20), type: txt(x.type, 30), isTv: !!x.isTv,
-  stars: txt(x.stars, 200), poster: imgUrl(x.poster) }));
+  stars: txt(x.stars, 200), poster: imgUrl(x.poster),
+  badge: ['NEW SEASON', 'NEW EPISODE', 'NEW'].includes(x.badge) ? x.badge : '',
+  rating: Number.isFinite(x.rating) ? x.rating : null }));
 let browse = [], genre = null, lastHomeFocus = null;
 fetch('browse.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(d => {
   browse = (d.rows || []).filter(r => r && r.name && Array.isArray(r.items)).map(r => ({
     id: txt(r.id, 30), name: txt(r.name, 40), items: cleanItems(r.items, 60),
     more: /^browse\/[a-z0-9-]+\.json$/.test(r.more || '') ? r.more : null,
   })).filter(r => r.items.length).slice(0, 20);
+  for (const r of browse) for (const x of r.items) if (x.poster) knownPosters.set(x.id, x);
   if (screen === 'search' && !q.value.trim() && !homeEl.contains(document.activeElement)) renderHome();
 }).catch(() => {});
 
 function card(item, badge) {
+  if (!badge && item.badge) badge = item.badge;
   const c = el('div', 'card');
   c.tabIndex = 0;
   c.item = item;
   const p = img(item.poster, 450);
   if (p) { const im = el('img', 'pimg'); im.src = p; im.alt = ''; im.loading = 'lazy'; c.append(im); } else c.append(el('div', 'pimg'));
-  if (badge) c.append(el('span', 'badge', badge));
+  if (badge) c.append(el('span', 'badge' + (/^NEW/.test(badge) ? ' new' : ''), badge));
   c.append(el('div', 'ct', item.title));
+  if (item.rating) c.append(el('div', 'cm', `★ ${item.rating.toFixed(1)}` + (item.year ? `  ·  ${item.year}` : '')));
   return c;
 }
 function section(title, row) { homeEl.append(el('div', 'rowt', title), row); return row; }
@@ -753,6 +878,11 @@ function renderHome() {
     const row = section('Continue watching', el('div', 'row'));
     cont.forEach(f => { const p = progress[f.id]; row.append(card(f, `S${p.ns} E${p.ne}`)); });
   }
+  const mine = forYou();                    // picked from what you watch, favorite and open
+  if (mine.length >= 6) {
+    const row = section('For you', el('div', 'row'));
+    mine.forEach(x => { const c = card(x); row.append(c); needPoster(c); });
+  }
   if (favs.length) {
     const row = section('★ Favorites', el('div', 'row'));
     favs.forEach(f => row.append(card(f)));
@@ -782,6 +912,27 @@ homeEl.addEventListener('focusin', e => {
   if (e.target.classList.contains('chip')) pickGenre(e.target.genre);   // moving over a genre shows it
 });
 const homeRows = () => [...homeEl.querySelectorAll('.row')].filter(r => r.querySelector('[tabindex]'));
+// Title page: the top part (info, Play, seasons, episodes) stays in view; cast / more scroll up.
+function detailFocus(x) {
+  if (!x) return;
+  x.focus({ preventScroll: true });
+  const det = $('detail');
+  if (x.closest('#dhero') || x.closest('#dtv')) {
+    det.scrollTop = 0;                                    // the top part: always from the top
+    if (x.getBoundingClientRect().bottom > innerHeight - 8) x.scrollIntoView({ block: 'nearest' });
+    const row = x.closest('.drow');                       // keep it in view across the row
+    if (row) { const xr = x.getBoundingClientRect(), rr = row.getBoundingClientRect();
+      if (xr.right > rr.right) row.scrollLeft += xr.right - rr.right + 8; else if (xr.left < rr.left) row.scrollLeft -= rr.left - xr.left + 8; }
+  } else x.scrollIntoView({ block: 'center', inline: 'nearest' });
+  if (x.season != null) chooseSeason(x.season);
+  if (x.episode != null) showEpInfo(x.episode);
+}
+function rowTarget(row, from) {   // in a row: the chosen season / the picked episode, else the nearest one across
+  const items = [...row.querySelectorAll('[tabindex]')];
+  if (row.id === 'seasons') return items.find(c => c.season === pick.season) || items[0];
+  if (row.id === 'episodes') return items.find(c => c.episode === pick.episode) || items[0];
+  return nearestX(items, midX(from));
+}
 function focusIn(x) { x.focus({ preventScroll: true }); x.scrollIntoView({ block: 'center', inline: 'nearest' }); }
 // Rows can wrap onto several lines (the genre grid, the genre names): ▲ ▼ move a line at a time.
 const midX = x => x.getBoundingClientRect().left + x.offsetWidth / 2;
@@ -883,22 +1034,34 @@ function renderResults(emptyText) {
 
 // ---------- details ----------
 function fmtRuntime(s) { return !s ? '' : s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.round(s % 3600 / 60)}m` : `${Math.round(s / 60)}m`; }
+const fmtDate = (d, opt) => d ? new Date(d + 'T12:00:00').toLocaleDateString('en-US', opt || { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+const fmtVotes = v => v >= 1e6 ? (v / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'K' : String(v);
 
 function renderDetail(d) {
+  const det = $('detail');
+  det.classList.toggle('movie', !d.isTv);
+  // Background: the show's own wide picture; otherwise the poster, blurred, with the poster on the right.
+  const bg = d.backdrop ? img(d.backdrop, 1280) || d.backdrop : img(d.poster, 600);
+  $('dbg').classList.toggle('blur', !d.backdrop);
+  if ($('dbgimg').dataset.src !== (bg || '')) { $('dbgimg').dataset.src = bg || ''; $('dbgimg').src = bg || ''; }
+  $('dbgimg').style.visibility = bg ? 'visible' : 'hidden';
   const p = img(d.poster, 600);
   $('poster').src = p || '';
-  $('poster').style.visibility = p ? 'visible' : 'hidden';
+  $('poster').style.display = p && !d.backdrop ? 'block' : 'none';
   $('dtitle').textContent = d.title;
   const meta = $('dmeta'); meta.textContent = '';
-  [d.year, d.type, d.certificate, fmtRuntime(d.runtime)].filter(Boolean).forEach(x => meta.append(el('span', '', x)));
-  if (d.rating) meta.append(el('span', 'rating', `★ ${d.rating}/10`));
-  meta.append(el('span', 'id', d.id));
+  const cat = catEntry(d.id);
+  const rating = d.rating || (cat ? cat.rating : null);
+  if (rating) meta.append(el('span', 'rating', `★ ${rating}` + (cat && cat.votes ? `  ·  ${fmtVotes(cat.votes)} votes` : '')));
+  [d.year, d.isTv && d.network, d.isTv && d.seasons ? `${d.seasons} season${d.seasons === 1 ? '' : 's'}` : '',
+   !d.isTv && fmtRuntime(d.runtime), d.certificate].filter(Boolean).forEach(x => meta.append(el('span', '', x)));
+  const badge = d.isTv ? showBadge(d) : '';
+  if (badge) meta.append(el('span', 'new', badge));
   const pills = $('dpills'); pills.textContent = '';
-  if (d.isTv && d.seasons) pills.append(el('span', 'pill tv', `${d.seasons} season${d.seasons === 1 ? '' : 's'}`));
-  if (d.isTv && d.episodes) pills.append(el('span', 'pill tv', `${d.episodes} episodes`));
-  (d.genres || []).forEach(g => pills.append(el('span', 'pill', g)));
+  (d.genres || (cat ? cat.genres : [])).slice(0, 5).forEach(g => pills.append(el('span', 'pill', g)));
   $('dplot').textContent = d.plot || (d.loading ? 'Loading details…' : '');
-  $('dsub').textContent = (d.directors || []).length ? 'Directed by ' + d.directors.join(', ') : '';
+  $('dsub').textContent = (d.directors || []).length ? 'Directed by ' + d.directors.join(', ')
+    : d.isTv && d.status === 'Running' && d.lastAired ? `Latest episode ${fmtDate(d.lastAired)}` : '';
   // Cast: a row of photos (◀ ▶ to scroll). Keeps your place when details arrive.
   const cast = $('cast'), had = cast.contains(document.activeElement) ? document.activeElement.dataset.i : null;
   cast.textContent = '';
@@ -907,7 +1070,7 @@ function renderDetail(d) {
     a.tabIndex = 0; a.dataset.i = i;
     const ph = img(c.photo, 160);
     if (ph) { const im = el('img', 'pp'); im.src = ph; im.alt = ''; im.loading = 'lazy'; im.onerror = () => im.removeAttribute('src'); a.append(im); }
-    else { const ini = el('div', 'pp'); ini.textContent = ''; a.append(ini); }
+    else a.append(el('div', 'pp'));
     a.append(el('div', 'n', c.name));
     if (c.character) a.append(el('div', 'c', c.character));
     cast.append(a);
@@ -915,67 +1078,100 @@ function renderDetail(d) {
   if (had != null && cast.children[had]) cast.children[had].focus({ preventScroll: true });
   $('dcastwrap').classList.toggle('hide', !(d.cast || []).length);
   renderMore(d);
-  $('epick').classList.toggle('hide', !d.isTv);
-  if (d.isTv) renderPick();
+  $('dtv').classList.toggle('hide', !d.isTv);
+  if (d.isTv) { renderSeasons(); renderEpisodes(); }
+  renderPlay();
   renderFav();
 }
+// NEW SEASON (premiered in the last 60 days) / NEW EPISODE (aired in the last 10 days)
+function showBadge(d) {
+  const info = d.seasonInfo || {}, nums = Object.keys(info).map(Number).filter(n => info[n].premiere && info[n].premiere <= today());
+  const lastS = nums.length ? Math.max(...nums) : 0;
+  if (lastS > 1 && daysAgo(info[lastS].premiere) <= 60) return 'NEW SEASON';
+  if (d.lastAired && daysAgo(d.lastAired) <= 10) return 'NEW EPISODE';
+  return '';
+}
 
-// ---------- TV shows: season + episode picker ----------
+// ---------- TV shows: season tabs + episode cards ----------
 const range = n => Array.from({ length: n }, (_, i) => i + 1);
 function seasonOptions() {
   if (current && current.seasonNumbers && current.seasonNumbers.length) return current.seasonNumbers;
   return range(current && current.seasons ? current.seasons : 30);
 }
 function episodeOptions() { return pick.episodes && pick.episodes.length ? pick.episodes.map(e => e.episode) : range(60); }
-function renderPick() {
-  $('vSeason').textContent = pick.season;
-  $('vEpisode').textContent = pick.episode;
-  const ep = (pick.episodes || []).find(e => e.episode === pick.episode);
-  $('eptitle').textContent = ep && ep.title ? ep.title : '';
-  const p = current && progress[current.id], mark = $('epmark');
-  const isSeen = !!current && seen(current.id, pick.season, pick.episode);
-  const isNext = !!p && p.ns === pick.season && p.ne === pick.episode && !isSeen;
-  mark.textContent = isSeen ? '✓ Watched' : isNext ? '▶ Up next' : '';
-  mark.classList.toggle('seen', isSeen);
-  // About this episode: name, date, length and what happens.
-  const info = $('epinfo');
-  info.classList.toggle('hide', !(ep && (ep.summary || ep.airdate)));
-  if (ep) {
-    info.querySelector('.eh').textContent = `S${pick.season} E${pick.episode}${ep.title ? ' · ' + ep.title : ''}`;
-    const date = ep.airdate ? new Date(ep.airdate + 'T12:00:00').toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '';
-    info.querySelector('.em').textContent = [date, ep.runtime ? ep.runtime + 'm' : ''].filter(Boolean).join(' · ');
-    info.querySelector('.es').textContent = ep.summary || '';
-  }
-}
-
-// ---------- More like this: from the genre rows (browse.json) ----------
-const GENRE_ROWS = [[/comedy|sitcom/i, 'comedy'], [/action|adventure|superhero|war|western/i, 'action'], [/crime|police|gangster|heist/i, 'crime'],
-  [/thriller|mystery|suspense|spy|detective/i, 'thriller'], [/horror|supernatural/i, 'horror'], [/science|sci-fi|fantasy/i, 'scifi'],
-  [/romance|romantic/i, 'romance'], [/animat|family|children|kids/i, 'family'], [/christmas|holiday/i, 'christmas']];
-function moreLike(d) {
-  const rows = browse.filter(r => r.items.some(x => x.id === d.id));
-  for (const g of d.genres || []) for (const [re, id] of GENRE_ROWS) if (re.test(g)) { const r = browse.find(x => x.id === id); if (r && !rows.includes(r)) rows.push(r); }
-  const seenIds = new Set([d.id]), same = [], other = [];
-  for (const r of rows) for (const x of r.items) {
-    if (seenIds.has(x.id)) continue;
-    seenIds.add(x.id);
-    (x.isTv === !!d.isTv ? same : other).push(x);   // movies for a movie, shows for a show first
-  }
-  return [...same, ...other].slice(0, 24);
-}
-function renderMore(d) {
-  const row = $('more'), had = row.contains(document.activeElement) ? document.activeElement.item && document.activeElement.item.id : null;
-  const items = moreLike(d);
-  if (row.dataset.for === d.id && row.children.length === items.length) return;   // unchanged: keep your place
-  row.dataset.for = d.id;
+function renderSeasons() {
+  const row = $('seasons'), had = row.contains(document.activeElement);
+  const opts = current && current.seasonNumbers && current.seasonNumbers.length ? current.seasonNumbers : [];
+  const sig = (current ? current.id : '') + opts.join(',') + ':' + pick.season;
+  if (row.dataset.sig === sig) return;
+  row.dataset.sig = sig;
   row.textContent = '';
-  items.forEach(x => row.append(card(x)));
-  if (had) { const c = [...row.children].find(c => c.item.id === had); if (c) c.focus({ preventScroll: true }); }
-  $('dmorewrap').classList.toggle('hide', !items.length);
+  const info = (current && current.seasonInfo) || {};
+  for (const n of opts) {
+    const c = el('div', 'season' + (n === pick.season ? ' on' : ''), `Season ${n}`);
+    c.tabIndex = 0; c.season = n;
+    const pr = info[n] && info[n].premiere;
+    if (pr && pr > today()) c.append(el('small', '', 'Coming ' + fmtDate(pr, { month: 'short', day: 'numeric' })));
+    else if (pr) {
+      const sm = el('small', '', fmtDate(pr, { month: 'short', year: 'numeric' }));
+      if (daysAgo(pr) <= 60) sm.prepend(el('span', 'nw', 'NEW  '));
+      c.append(sm);
+    }
+    row.append(c);
+  }
+  if (had) { const c = [...row.children].find(c => c.season === pick.season); if (c) c.focus({ preventScroll: true }); }
 }
+function renderEpisodes() {
+  const row = $('episodes'), focused = row.contains(document.activeElement) ? document.activeElement.episode : null;
+  row.textContent = '';
+  const p = current && progress[current.id];
+  const eps = pick.episodes || [];
+  if (!eps.length) { row.append(el('div', 'ed', pick.loading ? 'Loading episodes…' : '')); $('epinfo').textContent = ''; return; }
+  const fallback = current && (current.backdrop || current.poster);
+  for (const e of eps) {
+    const c = el('div', 'ep');
+    c.tabIndex = 0; c.episode = e.episode;
+    const shot = el('div', 'shot');
+    const pic = e.image ? img(e.image, 400) : '';
+    if (pic) { const im = el('img'); im.src = pic; im.alt = ''; im.loading = 'lazy'; shot.append(im); }
+    else shot.append(el('div', 'num', String(e.episode)));
+    const isSeen = current && seen(current.id, pick.season, e.episode);
+    const isNext = p && p.ns === pick.season && p.ne === e.episode && !isSeen;
+    const soon = e.airdate && e.airdate > today();
+    if (isNext) shot.append(el('span', 'tag next', 'UP NEXT'));
+    else if (isSeen) shot.append(el('span', 'tag seen', '✓ WATCHED'));
+    if (!soon && e.airdate && daysAgo(e.airdate) <= 10) shot.append(el('span', 'tag new', 'NEW'));
+    if (soon) { c.classList.add('soon'); shot.append(el('div', 'soonlbl', 'Coming ' + fmtDate(e.airdate, { month: 'short', day: 'numeric' }))); }
+    c.append(shot, el('div', 'et', `${e.episode}. ${e.title || 'Episode ' + e.episode}`),
+      el('div', 'ed', [e.airdate && !soon ? fmtDate(e.airdate) : '', e.runtime ? e.runtime + 'm' : ''].filter(Boolean).join(' · ')));
+    row.append(c);
+    void fallback;
+  }
+  const want = focused != null ? focused : pick.episode;
+  const c = [...row.children].find(x => x.episode === want);
+  if (c && focused != null) c.focus({ preventScroll: true });
+  if (c) { const prev = c.previousElementSibling; row.scrollLeft = Math.max(0, (prev || c).offsetLeft - row.offsetLeft - 6); }
+  showEpInfo(want);
+}
+function showEpInfo(n) {
+  const e = (pick.episodes || []).find(x => x.episode === n);
+  $('epinfo').textContent = e ? `S${pick.season} E${e.episode}${e.title ? ' · ' + e.title : ''}${e.summary ? ' — ' + e.summary : ''}` : '';
+}
+// The Play button says what it will play.
+function renderPlay() {
+  const b = $('openBtn'), st = $('dstatus');
+  if (!current) return;
+  if (current.isTv) {
+    const p = progress[current.id];
+    b.textContent = `▶ ${p ? 'Play' : 'Start'}  S${pick.season} E${pick.episode}`;
+    st.textContent = '';
+    if (p) { st.append(el('b', '', `✓ Watched S${p.s} E${p.e}`)); st.append(document.createTextNode(`   ·   Up next S${p.ns} E${p.ne}`)); }
+  } else { b.textContent = '▶ Play'; st.textContent = ''; }
+}
+function renderPick() { renderSeasons(); renderEpisodes(); renderPlay(); }
 async function loadEpisodes() {
   const token = ++pick.token, id = current.id, season = pick.season;
-  pick.episodes = null;
+  pick.episodes = null; pick.loading = true;
   renderPick();
   try {
     const eps = await imdbEpisodes(id, season);
@@ -983,38 +1179,198 @@ async function loadEpisodes() {
     pick.episodes = eps.length ? eps : null;
     const opts = episodeOptions();
     if (!opts.includes(pick.episode)) pick.episode = opts[0];
-    renderPick();
   } catch (e) { /* no names: plain numbers still work */ }
+  if (token === pick.token) { pick.loading = false; renderPick(); }
 }
-function step(list, value, dir) {
-  const i = list.indexOf(value);
-  return list[Math.max(0, Math.min(list.length - 1, (i < 0 ? 0 : i + dir)))];
+function chooseSeason(n) {
+  if (n === pick.season) return;
+  const p = current && progress[current.id];
+  pick.season = n; pick.episode = p && p.ns === n ? p.ne : 1;
+  loadEpisodes();
 }
-function changePick(which, dir) {
-  if (which === 'season') {
-    const next = step(seasonOptions(), pick.season, dir);
-    if (next === pick.season) return;
-    pick.season = next; pick.episode = 1; loadEpisodes();
-  } else {
-    pick.episode = step(episodeOptions(), pick.episode, dir);
+
+// ---------- recommendations: IMDb's data (browse/catalog.json, built daily) ----------
+// "More like this" and "For you" pick titles that are like the ones you watch: the same kind
+// (show / movie / stand-up), the same mix of genres, a similar era, and well liked by many
+// people. Kids' titles only for kids' titles; titles not in English only for ones that are.
+let catalog = null, catalogMap = null, catalogLoading = null;
+const CAT_GENRES = ['Action', 'Adult', 'Adventure', 'Animation', 'Biography', 'Comedy', 'Crime', 'Documentary', 'Drama',
+  'Family', 'Fantasy', 'Film-Noir', 'Game-Show', 'History', 'Horror', 'Music', 'Musical', 'Mystery', 'News',
+  'Reality-TV', 'Romance', 'Sci-Fi', 'Short', 'Sport', 'Talk-Show', 'Thriller', 'War', 'Western'];
+const GB = Object.fromEntries(CAT_GENRES.map((g, i) => [g, 1 << i]));
+function loadCatalog() {
+  if (catalogLoading) return catalogLoading;
+  catalogLoading = fetch('browse/catalog.json?t=' + new Date().toISOString().slice(0, 10), { cache: 'force-cache' })
+    .then(r => r.json()).then(d => {
+      const gs = Array.isArray(d.genres) ? d.genres : CAT_GENRES;
+      catalog = (d.items || []).filter(x => Array.isArray(x) && IMDB_ID.test(String(x[0]))).map(x => {
+        let bits = 0; gs.forEach((g, i) => { if (x[4] & (1 << i) && GB[g] != null) bits |= GB[g]; });
+        return { id: x[0], title: txt(x[1], 120), year: +x[2] || 0, kind: +x[3] || 0, bits, rating: (+x[5] || 0) / 10, votes: +x[6] || 0, foreign: !!x[7] };
+      });
+      catalogMap = new Map(catalog.map(x => [x.id, x]));
+      if (screen === 'detail' && current) renderMore(current);
+      if (screen === 'search' && !q.value.trim() && !homeEl.contains(document.activeElement)) renderHome();
+    }).catch(() => { catalog = []; catalogMap = new Map(); });
+  return catalogLoading;
+}
+function catEntry(id) {
+  const c = catalogMap && catalogMap.get(id);
+  return c ? { ...c, genres: CAT_GENRES.filter(g => c.bits & GB[g]) } : null;
+}
+const TVM_TO_IMDB = { 'Science-Fiction': 'Sci-Fi', 'Supernatural': 'Fantasy', 'Children': 'Family', 'Anime': 'Animation',
+  'Espionage': 'Thriller', 'Legal': 'Crime', 'Medical': 'Drama', 'Food': 'Reality-TV', 'Travel': 'Documentary', 'Nature': 'Documentary' };
+function seedOf(d) {        // the catalog's own entry, or one made from the details we have
+  const c = catalogMap && catalogMap.get(d.id);
+  if (c) return c;
+  let bits = 0;
+  for (const g of d.genres || []) { const k = GB[g] != null ? g : TVM_TO_IMDB[g]; if (k && GB[k] != null) bits |= GB[k]; }
+  if (!bits) return null;
+  return { id: d.id, kind: d.isTv ? 1 : 0, bits, year: parseInt(d.year, 10) || 0, rating: 7, votes: 10000, foreign: false };
+}
+const bitList = b => { const o = []; for (let i = 0; i < 28; i++) if (b & (1 << i)) o.push(1 << i); return o; };
+function similarity(a, b) {
+  if (a.id === b.id) return 0;
+  const KID = GB.Family | GB.Animation;
+  if ((b.bits & GB.Family) && !(a.bits & KID)) return 0;          // no kids' titles for grown-up ones
+  if (b.foreign && !a.foreign) return 0;
+  if (a.kind === 2 || b.kind === 2) { if (a.kind !== b.kind) return 0; }   // stand-up goes with stand-up
+  // genre overlap; Drama is everywhere, so it counts for less
+  const w = g => g === GB.Drama ? 0.4 : 1;
+  let both = 0, either = 0;
+  for (const g of bitList(a.bits | b.bits)) { either += w(g); if ((a.bits & g) && (b.bits & g)) both += w(g); }
+  const genre = either ? both / either : 0;
+  if (genre < 0.34) return 0;
+  let s = genre ** 1.5;
+  if ((b.bits & GB.Animation) && !(a.bits & GB.Animation)) s *= 0.3;
+  s *= a.kind === b.kind ? 1 : 0.35;
+  if (a.year && b.year) s *= 1 / (1 + Math.abs(a.year - b.year) / 15);
+  const wr = (b.votes * b.rating + 20000 * 6.9) / (b.votes + 20000);
+  s *= (wr / 10) ** 3 * Math.log10(Math.max(10, b.votes)) / 6;
+  return s;
+}
+function recommend(seeds, n, exclude) {   // seeds: [{entry, weight}]
+  if (!catalog || !catalog.length || !seeds.length) return [];
+  const score = new Map();
+  for (const { entry, weight } of seeds) for (const c of catalog) {
+    const v = similarity(entry, c);
+    if (v > 0) score.set(c, (score.get(c) || 0) + v * weight);
   }
-  renderPick();
+  const skip = new Set([...(exclude || []), ...seeds.map(s => s.entry.id)]);
+  return [...score].filter(([c]) => !skip.has(c.id)).sort((a, b) => b[1] - a[1]).slice(0, n).map(([c]) => c);
+}
+// A catalog title as a poster card item (poster from the genre lists, or IMDb's search, looked up when shown)
+const knownPosters = new Map();
+function asItem(c) {
+  const known = knownPosters.get(c.id);
+  return known || { id: c.id, title: c.title, year: String(c.year || ''), type: c.kind === 1 ? 'TV Series' : c.kind === 2 ? 'Special' : 'Movie',
+    isTv: c.kind === 1, poster: '' };
+}
+const posterQueue = [], posterCache = new Map();
+let postersBusy = 0;
+function needPoster(cardEl) {
+  const it = cardEl.item;
+  if (!it || it.poster) return;
+  if (posterCache.has(it.id)) return fillPoster(cardEl, posterCache.get(it.id));
+  posterQueue.push(cardEl);
+  pumpPosters();
+}
+function fillPoster(cardEl, info) {
+  if (!info) return;
+  cardEl.item.poster = info.poster; if (info.stars) cardEl.item.stars = info.stars;
+  const p = img(info.poster, 450), box = cardEl.querySelector('.pimg');
+  if (p && box) { const im = el('img', 'pimg'); im.src = p; im.alt = ''; box.replaceWith(im); }
+}
+function pumpPosters() {
+  while (postersBusy < 4 && posterQueue.length) {
+    const c = posterQueue.shift(), id = c.item.id;
+    if (posterCache.has(id)) { fillPoster(c, posterCache.get(id)); continue; }
+    postersBusy++;
+    getJson(`https://v3.sg.media-imdb.com/suggestion/x/${id}.json`).then(d => {
+      const x = (d.d || []).find(x => x.id === id);
+      const info = x && imgUrl((x.i || {}).imageUrl) ? { poster: imgUrl(x.i.imageUrl), stars: txt(x.s, 200) } : null;
+      posterCache.set(id, info);
+      fillPoster(c, info);
+    }).catch(() => posterCache.set(id, null)).finally(() => { postersBusy--; pumpPosters(); });
+  }
+}
+
+// ---------- More like this ----------
+const GENRE_ROWS = [[/comedy|sitcom/i, 'comedy'], [/action|adventure|superhero|war|western/i, 'action'], [/crime|police|gangster|heist/i, 'crime'],
+  [/thriller|mystery|suspense|spy|detective/i, 'thriller'], [/horror|supernatural/i, 'horror'], [/science|sci-fi|fantasy/i, 'scifi'],
+  [/romance|romantic/i, 'romance'], [/animat|family|children|kids/i, 'family'], [/christmas|holiday/i, 'christmas']];
+function moreLike(d) {
+  const seed = seedOf(d);
+  if (seed && catalog && catalog.length) {
+    const recs = recommend([{ entry: seed, weight: 1 }], 24);
+    if (recs.length >= 6) return recs.map(asItem);
+  }
+  // until the catalog has loaded (or for titles it doesn't know): the genre lists
+  const rows = browse.filter(r => r.items.some(x => x.id === d.id));
+  for (const g of d.genres || []) for (const [re, id] of GENRE_ROWS) if (re.test(g)) { const r = browse.find(x => x.id === id); if (r && !rows.includes(r)) rows.push(r); }
+  const seenIds = new Set([d.id]), same = [], other = [];
+  for (const r of rows) for (const x of r.items) {
+    if (seenIds.has(x.id)) continue;
+    seenIds.add(x.id);
+    (x.isTv === !!d.isTv ? same : other).push(x);
+  }
+  return [...same, ...other].slice(0, 24);
+}
+function renderMore(d) {
+  const row = $('more'), had = row.contains(document.activeElement) ? document.activeElement.item && document.activeElement.item.id : null;
+  const items = moreLike(d);
+  const sig = d.id + ':' + items.map(x => x.id).join(',');
+  if (row.dataset.sig === sig) return;   // unchanged: keep your place
+  row.dataset.sig = sig;
+  row.textContent = '';
+  items.forEach(x => { const c = card(x); row.append(c); needPoster(c); });
+  if (had) { const c = [...row.children].find(c => c.item.id === had); if (c) c.focus({ preventScroll: true }); }
+  $('dmorewrap').classList.toggle('hide', !items.length);
+}
+
+// ---------- what you opened recently (for "For you") ----------
+let recent = [];
+async function loadHistory() {
+  recent = readCookies('hst', []);
+  if (!nativeStore) return;
+  try {
+    const j = await (await fetch('api/store?key=history', { cache: 'no-store' })).json();
+    const saved = j.value ? JSON.parse(j.value) : [];
+    if (Array.isArray(saved) && saved.length) recent = saved;
+  } catch (e) { }
+}
+function rememberOpened(r) {
+  if (!r || !IMDB_ID.test(String(r.id))) return;
+  recent = [{ id: r.id, t: Date.now() }, ...recent.filter(h => h && h.id !== r.id)].slice(0, 40);
+  writeCookies('hst', recent, 4);
+  if (nativeStore) fetch('api/store?key=history&value=' + encodeURIComponent(JSON.stringify(recent)), { cache: 'no-store' }).catch(() => {});
+}
+function forYou() {
+  if (!catalogMap) return [];
+  const seeds = [], seenIds = new Set();
+  const add = (id, w) => { const e = catalogMap.get(id); if (e && !seenIds.has(id)) { seenIds.add(id); seeds.push({ entry: e, weight: w }); } };
+  Object.keys(progress).sort((a, b) => progress[b].t - progress[a].t).slice(0, 10).forEach((id, i) => add(id, 1.6 / (1 + i * 0.15)));
+  favs.forEach((f, i) => add(f.id, 1.2 / (1 + i * 0.1)));
+  recent.slice(0, 20).forEach((h, i) => add(h.id, 1 / (1 + i * 0.2)));
+  return recommend(seeds, 30, favs.map(f => f.id)).map(asItem);
 }
 
 let detailStack = [];   // titles opened from "More like this": Back returns to them
 async function openDetail(r, fromMore) {
   if (fromMore && current) detailStack.push({ item: current, pick: { ...pick } }); else if (!fromMore) detailStack = [];
   $('detail').scrollTop = 0;
+  loadCatalog();
+  rememberOpened(r);
   const same = current && current.id === r.id;
   current = { ...r, cast: r.cast || (r.stars || '').split(',').map(n => ({ name: n.trim() })).filter(c => c.name) };
   if (!same) {
     const pr = r.isTv && progress[r.id];
     pick = { season: pr ? pr.ns : 1, episode: pr ? pr.ne : 1, episodes: null, token: pick.token + 1 };
+    $('seasons').dataset.sig = ''; $('more').dataset.sig = '';
     if (r.isTv) loadEpisodes();
   }
   renderDetail({ ...current, loading: !current.plot });
   show('detail');
-  (current.isTv && !same ? $('selSeason') : $('openBtn')).focus();
+  $('openBtn').focus({ preventScroll: true });
   if (current.plot) return;
   const id = r.id;
   try {
@@ -1024,7 +1380,7 @@ async function openDetail(r, fromMore) {
         v !== '' && v != null && !(Array.isArray(v) && !v.length))) };
       if (current.isTv && !seasonOptions().includes(pick.season)) { pick.season = seasonOptions()[0]; pick.episode = 1; loadEpisodes(); }
       renderDetail(current);
-    } else if (current && current.id === id) renderDetail(current);
+    }
   } catch (e) { if (current && current.id === id) renderDetail(current); }
 }
 
@@ -1040,6 +1396,8 @@ async function openVideo() {
   const tv = !!current.isTv;
   const t = { ...current, label: tv ? `${current.title} · S${pick.season} E${pick.episode}` : current.title };
   if (tv) { recordProgress(current, pick.season, pick.episode); renderPick(); }
+  watching = { ...current, season: pick.season, episode: pick.episode };
+  cancelUpNext();
   const token = ++openToken;
   stopVideo();
   $('ltitle').textContent = t.label;
@@ -1058,6 +1416,10 @@ async function openVideo() {
       && Date.now() - since > 14 * 60 * 1000;
     if (!timedOut) break;
     loader('Reopening the website…', null);
+  }
+  if (autoNextPending) {                  // the website was closed for the next episode
+    autoNextPending = false;
+    if (!safeVideos(d).length) return openVideo();
   }
   const list = safeVideos(d);
   if (!list.length) { loader((d && typeof d.error === 'string' && d.error.slice(0, 200)) || 'No playable video found for this title.', null); return; }
@@ -1129,35 +1491,33 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (screen === 'detail') {
-    const order = current && current.isTv ? [$('favBtn'), $('selSeason'), $('selEpisode'), $('openBtn')] : [$('favBtn'), $('openBtn')];
-    const drows = [...$('detail').querySelectorAll('.drow')].filter(r => !r.parentNode.classList.contains('hide') && r.querySelector('[tabindex]'));
-    const inRow = document.activeElement.closest && document.activeElement.closest('.drow');
-    if (inRow) {                                       // cast / more-like-this rows
-      const items = [...inRow.querySelectorAll('[tabindex]')], j = items.indexOf(document.activeElement), ri = drows.indexOf(inRow);
-      if (k === 'ArrowLeft') { if (j > 0) focusIn(items[j - 1]); }
-      else if (k === 'ArrowRight') { if (j < items.length - 1) focusIn(items[j + 1]); }
-      else if (k === 'ArrowUp') { if (ri > 0) focusRow(drows[ri - 1], document.activeElement); else { order[order.length - 1].focus(); $('detail').scrollTop = 0; } }
-      else if (k === 'ArrowDown') { if (ri < drows.length - 1) focusRow(drows[ri + 1], document.activeElement); }
-      else if (k === 'Enter') { if (document.activeElement.item) openDetail(document.activeElement.item, true); }
-      else return;
-      e.preventDefault();
-      return;
+    // Rows, top to bottom: Play / Favorite, seasons, episodes, cast, more like this.
+    const drows = [...$('detail').querySelectorAll('.drow')].filter(r => r.offsetParent && r.querySelector('[tabindex]'));
+    const cur = document.activeElement, row = cur.closest && cur.closest('.drow');
+    if (!row) { $('openBtn').focus({ preventScroll: true }); e.preventDefault(); return; }
+    const items = [...row.querySelectorAll('[tabindex]')], j = items.indexOf(cur), ri = drows.indexOf(row);
+    if (k === 'ArrowLeft') { if (j > 0) detailFocus(items[j - 1]); }
+    else if (k === 'ArrowRight') { if (j < items.length - 1) detailFocus(items[j + 1]); }
+    else if (k === 'ArrowUp') { if (ri > 0) detailFocus(rowTarget(drows[ri - 1], cur)); }
+    else if (k === 'ArrowDown') { if (ri < drows.length - 1) detailFocus(rowTarget(drows[ri + 1], cur)); }
+    else if (k === 'Enter') {
+      if (cur.id === 'openBtn') openVideo();
+      else if (cur.id === 'favBtn') toggleFav();
+      else if (cur.season != null) { const ep = drows[ri + 1]; if (ep) detailFocus(rowTarget(ep, cur)); }
+      else if (cur.episode != null) {
+        const ep = (pick.episodes || []).find(x => x.episode === cur.episode);
+        if (ep && ep.airdate && ep.airdate > today()) return;               // not out yet
+        pick.episode = cur.episode; renderPlay(); openVideo();
+      }
+      else if (cur.item) openDetail(cur.item, true);
     }
-    if (k === 'ArrowDown' && document.activeElement === order[order.length - 1] && drows.length) { focusRow(drows[0]); e.preventDefault(); return; }
-    let i = order.indexOf(document.activeElement);
-    if (i < 0) { order[order.length - 1].focus(); i = order.length - 1; }
-    const f = order[i];
-    if (k === 'ArrowDown') order[Math.min(i + 1, order.length - 1)].focus();
-    else if (k === 'ArrowUp') order[Math.max(i - 1, 0)].focus();
-    else if ((k === 'ArrowLeft' || k === 'ArrowRight') && (f.id === 'selSeason' || f.id === 'selEpisode'))
-      changePick(f.id === 'selSeason' ? 'season' : 'episode', k === 'ArrowRight' ? 1 : -1);
-    else if (k === 'Enter') { if (f.id === 'openBtn') openVideo(); else if (f.id === 'favBtn') toggleFav(); else order[i + 1].focus(); }
     else return;
     e.preventDefault();
     return;
   }
   if (screen === 'loader') return;
   // player
+  if (upNext && upNext.where === 'player' && (k === 'Enter' || k === ' ')) { e.preventDefault(); playNext(); return; }
   if (k === 'ArrowUp') { e.preventDefault(); openSearch(); return; }
   if (opened) {
     if (k === 'ArrowRight') video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 10);
@@ -1183,6 +1543,7 @@ function closeOverlay() {
 
 // Called by the TV app when Back is pressed. Return true = handled, false = exit the app.
 window.onTvBack = () => {
+  if (upNext && upNext.where === 'player') { cancelUpNext(); return true; }
   if (screen === 'loader') { openToken++; stopVideo(); opened = null; show('detail'); $('openBtn').focus(); return true; }
   if (screen === 'detail' && detailStack.length) {   // back to the title you came from
     const prev = detailStack.pop();
@@ -1223,7 +1584,8 @@ window.onTvBack = () => {
 };
 
 // ---------- start: default video list if there is one, otherwise straight to search ----------
-loadFavs().then(loadProgress).then(() => { if (screen === 'search' && !q.value.trim() && !homeEl.contains(document.activeElement)) renderHome(); });
+loadCatalog();
+loadFavs().then(loadProgress).then(loadHistory).then(() => { if (screen === 'search' && !q.value.trim() && !homeEl.contains(document.activeElement)) renderHome(); });
 fetch('videos.json?t=' + Date.now(), { cache: 'no-store' })
   .then(r => r.json())
   .then(d => { videos = safeVideos(d); if (!videos.length) throw new Error('no videos'); play(0); })

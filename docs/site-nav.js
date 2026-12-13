@@ -392,6 +392,19 @@
     if (d[MSG] === 'seek' && ev.source === window.parent) seekHere(d.delta);
     else if (d[MSG] === 'seektop' && TOP) seekHere(d.delta);
   });
+  // ---------- tell the app when the episode is ending (for autoplay of the next one) ----------
+  // 20 s before the end (the credits) and at the end. Newer app versions pass this on to the app's
+  // page; older ones ignore it. Nothing else about the website is sent.
+  const told = new WeakMap();
+  function tell(name) { try { (new Image()).src = '/__videotv_event__?n=' + name + '&t=' + Date.now(); } catch (x) { } }
+  document.addEventListener('timeupdate', ev => {
+    const v = ev.target;
+    if (!isMovie(v) || v.paused) return;
+    const key = (v.currentSrc || '') + '|' + Math.round(v.duration);
+    if (v.duration - v.currentTime <= 20 && v.currentTime > 60 && told.get(v) !== key) { told.set(v, key); tell('nearend'); }
+  }, true);
+  document.addEventListener('ended', ev => { if (isMovie(ev.target)) tell('ended'); }, true);
+
   // A slider that's the video's timeline (not volume): wide, or named like one, or as long as the video.
   // Many players' timelines aren't marked as sliders at all (just a bar you click), so it's
   // also recognised by its name (on it or just around it: the bar, its handle, its track) or

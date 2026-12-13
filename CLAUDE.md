@@ -9,6 +9,10 @@ The owner does not want to reinstall the APK. Put every change that *can* be liv
 `docs/videos.json` `allowedHosts` is a live list of extra hosts the app's page may reach
 (currently Wikidata / Wikipedia / Wikimedia images for movie details and cast photos).
 The app also takes live settings from `site-control.js` (`op=settings`: timeoutMin, sniff).
+The app passes "page" events from `site-nav.js` (a request to `/__videotv_event__?n=<name>`
+in the website) to the app's page as `{type:'page', name}`: used for autoplay (nearend/ended).
+`browse.py` ranks with IMDb's datasets (datasets.imdbws.com) and writes `docs/browse/catalog.json`
+for the app's own recommendations (For you / More like this).
 Only touch `app/` when something truly cannot be done from `docs/`, say so up front, and
 prefer adding a small generic capability to the app so later changes can be live again.
 

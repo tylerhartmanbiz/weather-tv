@@ -1,57 +1,80 @@
 #!/usr/bin/env python3
-"""Build docs/browse.json: the rows on the app's home screen (Trending, Christmas, genres).
+"""Build the home screen's rows (docs/browse.json + docs/browse/*.json). Runs daily on GitHub
+(.github/workflows/browse.yml); the TV reads the files live, no app update needed.
 
-Runs every day on GitHub (.github/workflows/browse.yml) and commits docs/browse.json, which the
-TV reads live: no app update needed. Python standard library only.
-
-Where the titles come from (all free, public, no keys):
-  Trending   Wikipedia's most-viewed articles of the last 2 days that are films / TV series
-             (Wikimedia pageviews API -> Wikidata, for the IMDb ID)
-  Christmas  the CHRISTMAS list below, each looked up by title + year in IMDb's public search
-  genres     Wikidata: the films / TV series of that genre with the most Wikipedia languages
-             (a decent stand-in for "popular"), films from 2000 on
-Every title is then looked up in IMDb's public suggestion search (the same one the TV app uses
-for searching) for its name, year, type, stars and poster. Anything not found there is left out.
-
-Edit ROWS / CHRISTMAS below and push: the workflow runs again and the TV shows the new rows.
+Ranking uses IMDb's official free data files (datasets.imdbws.com, updated daily, for
+non-commercial use): every title's type, year, genres, rating and number of votes. A title's
+place in a row comes from how many people watched and rated it (votes), how well (rating,
+pulled toward the average until enough people voted, like IMDb's Top 250), and how recent it is.
+Kids' titles stay out of adult genres; titles not in English (Wikidata: original language) need
+a very large audience to show up. Also:
+  Trending   Wikipedia's most-read films / series of the last 2 days (released ones only)
+  Adult Swim Wikidata: shows whose original broadcaster is Adult Swim, ranked as above
+  Stand-Up   IMDb TV specials / videos that are only Comedy (+ Documentary)
+  new season TVmaze: a show's latest season premiere / latest episode (NEW badges)
+Posters come from IMDb's public search (the one the app uses). docs/browse/catalog.json is a
+compact list of ~25k well-known titles the app uses for "More like this" and "For you".
+Edit ROWS below and push; the workflow runs again.
 """
+import csv
+import gzip
 import json
+import math
 import os
 import sys
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
-UA = "weather-tv-browse/1.0 (home screen rows; github.com/tylerhartmanbiz/weather-tv)"
+UA = "weather-tv-browse/2.0 (home screen rows; github.com/tylerhartmanbiz/weather-tv)"
 PER_ROW = 40          # titles in browse.json (what the home screen shows first)
-FULL_ROW = 300        # titles in docs/browse/<row>.json (the grid keeps loading these as you scroll)
+FULL_ROW = int(os.environ.get("FULL_ROW", 300))   # titles in docs/browse/<row>.json (the grid keeps loading them)
+TV_BUDGET = int(os.environ.get("TV_BUDGET", 700))  # TVmaze look-ups per run (new season badges), cached
+TODAY = date.today()
+Y = TODAY.year
+DATA = os.environ.get("IMDB_DATA", os.path.join(os.environ.get("RUNNER_TEMP", "/tmp"), "imdb"))
 
-# Wikidata genre IDs. Films and TV series use different genre items.
+MAIN = {"movie", "tvSeries", "tvMiniSeries"}
+TV = {"tvSeries", "tvMiniSeries"}
+KIDS = {"Family", "Animation"}
+GENRES = ["Action", "Adult", "Adventure", "Animation", "Biography", "Comedy", "Crime", "Documentary", "Drama",
+          "Family", "Fantasy", "Film-Noir", "Game-Show", "History", "Horror", "Music", "Musical", "Mystery", "News",
+          "Reality-TV", "Romance", "Sci-Fi", "Short", "Sport", "Talk-Show", "Thriller", "War", "Western"]
+GBIT = {g: 1 << i for i, g in enumerate(GENRES)}
+
+
+def main_kind(t):
+    return t["type"] in MAIN
+
+
+# Each row: which titles belong (a test on IMDb's data) and, optionally, a special source.
 ROWS = [
-    {"id": "trending", "name": "Trending", "trending": True},
-    {"id": "christmas", "name": "Christmas", "christmas": True},
-    {"id": "comedy", "name": "Comedy",
-     "film": ["Q157443"], "tv": ["Q9335576", "Q170238", "Q859369"]},
-    {"id": "adultswim", "name": "Adult Swim", "adultswim": True},      # shows first aired on Adult Swim
-    {"id": "standup", "name": "Stand-Up", "standup": True},            # stand-up comedy specials
+    {"id": "trending", "name": "Trending", "source": "trending"},
+    {"id": "christmas", "name": "Christmas", "source": "christmas", "season": (11, 12)},
+    {"id": "new", "name": "New & Popular", "source": "new"},
+    {"id": "comedy", "name": "Comedy", "test": lambda t: main_kind(t) and "Comedy" in t["g"] and not t["g"] & KIDS},
+    {"id": "adultswim", "name": "Adult Swim", "source": "adultswim"},
+    {"id": "standup", "name": "Stand-Up", "source": "standup"},
+    {"id": "toprated", "name": "Top Rated", "source": "toprated"},
     {"id": "action", "name": "Action & Adventure",
-     "film": ["Q188473", "Q319221"], "tv": ["Q343782", "Q56064758", "Q141622854"]},
-    {"id": "crime", "name": "Crime",
-     "film": ["Q959790"], "tv": ["Q9335577", "Q2321734"]},
+     "test": lambda t: main_kind(t) and t["g"] & {"Action", "Adventure"} and not t["g"] & KIDS},
+    {"id": "crime", "name": "Crime", "test": lambda t: main_kind(t) and "Crime" in t["g"] and not t["g"] & KIDS},
     {"id": "thriller", "name": "Thrillers & Mystery",
-     "film": ["Q2484376"], "tv": ["Q67175872", "Q101898470"]},
-    {"id": "horror", "name": "Horror",
-     "film": ["Q200092"], "tv": ["Q20220309"]},
+     "test": lambda t: main_kind(t) and t["g"] & {"Thriller", "Mystery"} and not t["g"] & KIDS},
+    {"id": "horror", "name": "Horror", "test": lambda t: main_kind(t) and "Horror" in t["g"]},
     {"id": "scifi", "name": "Sci-Fi & Fantasy",
-     "film": ["Q471839"], "tv": ["Q140472311", "Q98526245"]},
-    {"id": "romance", "name": "Romance",
-     "film": ["Q1054574"], "tv": ["Q84270297", "Q133308333"]},
+     "test": lambda t: main_kind(t) and t["g"] & {"Sci-Fi", "Fantasy"} and "Family" not in t["g"]},
+    {"id": "romance", "name": "Romance", "test": lambda t: main_kind(t) and "Romance" in t["g"] and not t["g"] & KIDS},
     {"id": "family", "name": "Animation & Family",
-     "film": ["Q202866", "Q1361932"], "tv": ["Q581714", "Q1273568", "Q17113138"]},
+     "test": lambda t: main_kind(t) and "Documentary" not in t["g"] and (
+         "Family" in t["g"] or ("Animation" in t["g"] and not t["g"] & {"Action", "Crime", "Horror", "Thriller", "Drama"}))},
+    {"id": "documentary", "name": "Documentaries",
+     "test": lambda t: main_kind(t) and "Documentary" in t["g"] and "Comedy" not in t["g"]},
 ]
+# In season (Nov-Dec) Christmas is 2nd and New & Popular comes after Stand-Up; otherwise Christmas
+# is left out and New & Popular is 2nd. (Adult Swim and Stand-Up stay 4th and 5th either way.)
 
-# Christmas row: (title, year). Each is checked against IMDb; misses are dropped.
 CHRISTMAS = [
     ("Elf", 2003), ("Home Alone", 1990), ("Home Alone 2: Lost in New York", 1992),
     ("The Polar Express", 2004), ("How the Grinch Stole Christmas", 2000), ("The Grinch", 2018),
@@ -75,19 +98,17 @@ CHRISTMAS = [
     ("The Holiday Calendar", 2018), ("A Christmas Prince", 2017), ("The Princess Switch", 2018),
 ]
 
-FILM_TYPES = ["Q11424"]                                   # film
-TV_TYPES = ["Q5398426", "Q1259759", "Q581714"]           # television series, miniseries, animated series
-OK_KINDS = {"movie", "tvSeries", "tvMiniSeries", "tvMovie", "tvSpecial", "video"}
-TV_KINDS = {"tvSeries", "tvMiniSeries"}
 
-
-def get(url, data=None, accept="application/json", tries=5):
+def get(url, data=None, accept="application/json", tries=5, raw=False):
     for i in range(tries):
         try:
             req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, "Accept": accept})
             with urllib.request.urlopen(req, timeout=120) as r:
-                return json.loads(r.read().decode("utf-8"))
+                b = r.read()
+                return b if raw else json.loads(b.decode("utf-8"))
         except Exception as e:  # noqa: BLE001
+            if getattr(e, "code", None) == 404:
+                raise
             if i == tries - 1:
                 raise
             wait = 3 * (i + 1)
@@ -100,63 +121,99 @@ def get(url, data=None, accept="application/json", tries=5):
             time.sleep(wait)
 
 
-def sparql(q):
-    d = get("https://query.wikidata.org/sparql", data=urllib.parse.urlencode({"query": q}).encode(),
-            accept="application/sparql-results+json")
-    return d["results"]["bindings"]
+def sparql(q, csv_out=False):
+    body = urllib.parse.urlencode({"query": q}).encode()
+    if csv_out:
+        txt = get("https://query.wikidata.org/sparql", data=body, accept="text/csv", raw=True).decode("utf-8")
+        return txt.split()[1:]
+    return get("https://query.wikidata.org/sparql", data=body, accept="application/sparql-results+json")["results"]["bindings"]
 
 
-def wd_genres(kind, types, since, min_links):
-    """One query for every row: {genre QID: [IMDb IDs, most Wikipedia languages first]}."""
-    genres = sorted({g for r in ROWS for g in r.get(kind, [])})
-    g = " ".join("wd:" + x for x in genres)
-    t = " ".join("wd:" + x for x in types)
-    # first release from `since` on (re-releases of older films don't count)
-    year = (f"FILTER EXISTS {{ ?s wdt:P577 ?d . FILTER(YEAR(?d) >= {since}) }} "
-            f"FILTER NOT EXISTS {{ ?s wdt:P577 ?d0 . FILTER(YEAR(?d0) < {since}) }}") if since else ""
-    q = f"""SELECT ?g ?imdb ?k WHERE {{
-      VALUES ?g {{ {g} }} VALUES ?t {{ {t} }}
-      ?s wdt:P136 ?g ; wdt:P31 ?t ; wikibase:sitelinks ?k .
-      FILTER(?k >= {min_links})
-      ?s wdt:P345 ?imdb . FILTER(STRSTARTS(?imdb, "tt"))
-      {year}
-    }}"""
-    best = {}
-    for b in sparql(q):
-        gid = b["g"]["value"].rsplit("/", 1)[1]
-        best.setdefault(gid, {})
-        imdb_id, k = b["imdb"]["value"], int(b["k"]["value"])
-        best[gid][imdb_id] = max(k, best[gid].get(imdb_id, 0))
-    return best
+# ---------- IMDb's data files ----------
+def download(name):
+    os.makedirs(DATA, exist_ok=True)
+    path = os.path.join(DATA, name)
+    if not os.path.exists(path) or time.time() - os.path.getmtime(path) > 20 * 3600:
+        print(f"downloading {name}…", file=sys.stderr)
+        req = urllib.request.Request("https://datasets.imdbws.com/" + name, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=600) as r, open(path + ".part", "wb") as f:
+            while True:
+                b = r.read(1 << 20)
+                if not b:
+                    break
+                f.write(b)
+        os.replace(path + ".part", path)
+    return path
 
 
-def wd_simple(where, min_links=0):
-    """IMDb IDs matching a Wikidata pattern (?s), most Wikipedia languages first."""
-    q = f"""SELECT ?imdb (MAX(?k) AS ?links) WHERE {{
-      {where}
-      ?s wdt:P345 ?imdb ; wikibase:sitelinks ?k . FILTER(STRSTARTS(?imdb, "tt")) FILTER(?k >= {min_links})
-    }} GROUP BY ?imdb ORDER BY DESC(?links) LIMIT 2000"""
-    return [b["imdb"]["value"] for b in sparql(q)]
+def load_titles():
+    """{tt: {id, title, type, year, g (set of genres), rating, votes}} for titles with >= 300 votes."""
+    ratings = {}
+    with gzip.open(download("title.ratings.tsv.gz"), "rt", encoding="utf-8") as f:
+        next(f)
+        for line in f:
+            t, r, v = line.rstrip("\n").split("\t")
+            if int(v) >= 300:
+                ratings[t] = (float(r), int(v))
+    titles = {}
+    skip = {"tvEpisode", "videoGame", "short", "tvShort", "tvPilot", "podcastEpisode", "podcastSeries", "musicVideo"}
+    with gzip.open(download("title.basics.tsv.gz"), "rt", encoding="utf-8") as f:
+        next(f)
+        for line in f:
+            p = line.rstrip("\n").split("\t")
+            if p[0] not in ratings or p[4] == "1" or p[1] in skip or not p[5].isdigit():
+                continue
+            y = int(p[5])
+            if y > Y:                                   # not out yet
+                continue
+            r, v = ratings[p[0]]
+            titles[p[0]] = {"id": p[0], "title": p[2], "type": p[1], "year": y,
+                            "end": int(p[6]) if p[6].isdigit() else None,
+                            "g": set(p[8].split(",")) if p[8] != "\\N" else set(), "rating": r, "votes": v}
+    print(f"IMDb: {len(titles)} titles with 300+ votes", file=sys.stderr)
+    return titles
 
 
-def adult_swim():
-    """Shows first aired on Adult Swim (original broadcaster)."""
-    return wd_simple("?s wdt:P449 wd:Q379052 .")
+# ---------- ranking ----------
+def weighted(t, m=25000, c=6.9):
+    """The rating, pulled toward the average until enough people voted."""
+    return (t["votes"] * t["rating"] + m * c) / (t["votes"] + m)
 
 
-def standup():
-    """Stand-up comedy specials (not people, not TV series such as sketch shows)."""
-    return wd_simple("""VALUES ?g { wd:Q140299056 wd:Q145806 } ?s wdt:P136 ?g .
-      FILTER NOT EXISTS { ?s wdt:P31 wd:Q5 } FILTER NOT EXISTS { ?s wdt:P31 wd:Q5398426 }""")
+def relevance(t, m=25000, c=6.9):
+    """How much you'd probably want it: audience size x how good x how recent."""
+    age = Y - t["year"]
+    recent = 1.5 if age <= 1 else 1.3 if age <= 3 else 1.12 if age <= 8 else 1.0 if age <= 20 else 0.85
+    return math.log10(t["votes"]) * (weighted(t, m, c) / 10) ** 3 * recent
 
 
-def ranked(by_genre, genres):
-    """IMDb IDs of these genres, most-linked first."""
-    score = {}
-    for g in genres:
-        for i, k in by_genre.get(g, {}).items():
-            score[i] = max(k, score.get(i, 0))
-    return sorted(score, key=score.get, reverse=True)
+FOREIGN_MIN_VOTES = 250000      # not in English: only global hits (Squid Game, Parasite, Dark...)
+
+
+def allowed(t, langs):
+    en, other = langs
+    if t["id"] in other and t["id"] not in en:
+        return t["votes"] >= FOREIGN_MIN_VOTES
+    return True
+
+
+def ranked(titles, test, langs, min_votes=10000, tv_min_votes=4000):
+    out = [t for t in titles.values() if test(t) and allowed(t, langs)
+           and t["votes"] >= (tv_min_votes if t["type"] in TV else min_votes)]
+    out.sort(key=relevance, reverse=True)
+    return out
+
+
+def is_standup(t, langs):
+    g = t["g"]
+    if "Comedy" not in g or not g <= {"Comedy", "Documentary"} or t["type"] not in ("tvSpecial", "video"):
+        return False
+    en, other = langs
+    if t["id"] in other and t["id"] not in en:
+        return False
+    if t["id"] not in en and ":" not in t["title"] and t["votes"] < 3000:   # language unknown: needs a sign
+        return False
+    return t["votes"] >= 700
 
 
 def trending(days=2, top=500):
@@ -208,11 +265,33 @@ def trending(days=2, top=500):
     return sorted(out, key=out.get, reverse=True)
 
 
+FILM_TYPES = ["Q11424"]                                   # film
+TV_TYPES = ["Q5398426", "Q1259759", "Q581714"]           # television series, miniseries, animated series
+
+
+def languages():
+    """(English-language IMDb IDs, IMDb IDs with another original language), from Wikidata."""
+    try:
+        en = set(sparql('SELECT DISTINCT ?imdb WHERE { ?s wdt:P364 wd:Q1860; wdt:P345 ?imdb . }', True))
+        other = set(sparql('SELECT DISTINCT ?imdb WHERE { ?s wdt:P364 ?l; wdt:P345 ?imdb . FILTER(?l != wd:Q1860) }', True))
+        print(f"Wikidata: {len(en)} English, {len(other)} other-language titles", file=sys.stderr)
+        return en, other
+    except Exception as e:  # noqa: BLE001
+        print(f"  languages failed ({e}); no language rule today", file=sys.stderr)
+        return set(), set()
+
+
+def adult_swim():
+    q = """SELECT DISTINCT ?imdb WHERE { ?s wdt:P449 wd:Q379052 ; wdt:P345 ?imdb . FILTER(STRSTARTS(?imdb, "tt")) }"""
+    return set(sparql(q, True))
+
+
+# ---------- posters (IMDb's public search) ----------
 IMDB_CACHE = {}
 
 
-def imdb(id_):
-    """Title info from IMDb's public suggestion search, or None."""
+def poster_of(id_):
+    """{poster, stars} from IMDb's public suggestion search, or None (cached)."""
     if id_ in IMDB_CACHE:
         return IMDB_CACHE[id_]
     info = None
@@ -220,150 +299,263 @@ def imdb(id_):
         d = get(f"https://v3.sg.media-imdb.com/suggestion/x/{id_}.json")
         for x in d.get("d", []):
             if x.get("id") == id_:
-                info = entry(x)
+                img = (x.get("i") or {}).get("imageUrl") or ""
+                if img.startswith("https://m.media-amazon.com/"):
+                    info = {"poster": img[:500], "stars": str(x.get("s") or "")[:200]}
                 break
     except Exception as e:  # noqa: BLE001
         print(f"  IMDb lookup failed for {id_} ({e})", file=sys.stderr)
-    time.sleep(0.15)
+    time.sleep(0.12)
     IMDB_CACHE[id_] = info
     return info
 
 
-TYPE_NAMES = {"feature": "Movie", "TV series": "TV Series", "TV mini-series": "TV Mini Series",
-              "TV movie": "TV Movie", "TV special": "TV Special", "video": "Special"}
+TYPE_NAMES = {"movie": "Movie", "tvSeries": "TV Series", "tvMiniSeries": "TV Mini Series", "tvMovie": "TV Movie",
+              "tvSpecial": "Special", "video": "Special"}
 
 
-def entry(x):
-    if x.get("qid") not in OK_KINDS:
+def card(t):
+    """What a poster on the TV needs, or None when there's no poster."""
+    p = poster_of(t["id"])
+    if not p:
         return None
-    img = (x.get("i") or {}).get("imageUrl") or ""
-    if not img.startswith("https://m.media-amazon.com/"):
-        return None                                   # no poster: looks broken on a TV row
-    e = {"id": x["id"], "title": str(x.get("l", ""))[:200], "year": str(x.get("yr") or x.get("y") or "")[:20],
-         "type": TYPE_NAMES.get(x.get("q"), str(x.get("q") or "")[:30]), "isTv": x.get("qid") in TV_KINDS,
-         "poster": img[:500]}
-    if x.get("s"):
-        e["stars"] = str(x["s"])[:200]
+    year = str(t["year"])
+    if t["type"] in TV:
+        if not t.get("end"):
+            year += "–"                                   # still running
+        elif t["end"] != t["year"]:
+            year += "–" + str(t["end"])
+    e = {"id": t["id"], "title": t["title"][:200], "year": year, "type": TYPE_NAMES.get(t["type"], "Movie"),
+         "isTv": t["type"] in TV, "poster": p["poster"], "rating": t["rating"], "votes": t["votes"]}
+    if p.get("stars"):
+        e["stars"] = p["stars"]
     return e
 
 
-def christmas():
+def cards(ts, limit, have=None):
     out = []
-    for title, year in CHRISTMAS:
-        q = urllib.parse.quote(title.lower()[:100])
-        try:
-            d = get(f"https://v3.sg.media-imdb.com/suggestion/x/{q}.json")
-        except Exception as e:  # noqa: BLE001
-            print(f"  search failed: {title} ({e})", file=sys.stderr)
+    for t in ts:
+        if have is not None and t["id"] in have:
             continue
-        hit = next((x for x in d.get("d", []) if x.get("y") == year and x.get("qid") in OK_KINDS
-                    and str(x.get("l", "")).lower() == title.lower()), None) \
-            or next((x for x in d.get("d", []) if x.get("y") == year and x.get("qid") == "movie"), None)
-        e = entry(hit) if hit else None
-        if e:
-            out.append(e)
-        else:
-            print(f"  Christmas: not found on IMDb: {title} ({year})", file=sys.stderr)
-        time.sleep(0.15)
-    return out
-
-
-def resolve(ids, limit=PER_ROW, skip=()):
-    out, seen = [], set(skip)
-    for i in ids:
-        if i in seen:
-            continue
-        seen.add(i)
-        e = imdb(i)
-        if e:
-            out.append(e)
+        c = card(t)
+        if c:
+            out.append(c)
+            if have is not None:
+                have.add(t["id"])
         if len(out) >= limit:
             break
     return out
 
 
-def interleave3(a, b):
-    """3 from a, then 2 from b, and so on (the rest of either at the end)."""
-    out, i, j = [], 0, 0
-    while i < len(a) or j < len(b):
-        out += a[i:i + 3]; i += 3
-        out += b[j:j + 2]; j += 2
+# ---------- new seasons / episodes (TVmaze) ----------
+TVINFO = {}           # imdb id -> {maze, checked, season, premiere, last, next}
+
+
+def tv_info(id_, max_age_days=2):
+    """Latest season number + premiere, latest / next episode air dates (cached a few days)."""
+    old = TVINFO.get(id_)
+    if old and old.get("checked", "") >= (TODAY - timedelta(days=max_age_days)).isoformat():
+        return old
+    info = {"checked": TODAY.isoformat()}
+    try:
+        maze = old.get("maze") if old else None
+        if not maze:
+            try:
+                maze = get(f"https://api.tvmaze.com/lookup/shows?imdb={id_}")["id"]
+            except Exception as e:  # noqa: BLE001
+                if getattr(e, "code", None) == 404:
+                    TVINFO[id_] = {"checked": TODAY.isoformat(), "maze": None}
+                    return TVINFO[id_]
+                raise
+            time.sleep(0.5)
+        s = get(f"https://api.tvmaze.com/shows/{maze}?embed[]=seasons&embed[]=previousepisode&embed[]=nextepisode")
+        time.sleep(0.5)
+        emb = s.get("_embedded", {})
+        seasons = [x for x in emb.get("seasons", []) if x.get("premiereDate") and x["premiereDate"] <= TODAY.isoformat()]
+        info["maze"] = maze
+        if seasons:
+            last = max(seasons, key=lambda x: x["premiereDate"])
+            info["season"], info["premiere"] = last.get("number"), last["premiereDate"]
+        if emb.get("previousepisode", {}).get("airdate"):
+            info["last"] = emb["previousepisode"]["airdate"]
+        if emb.get("nextepisode", {}).get("airdate"):
+            info["next"] = emb["nextepisode"]["airdate"]
+    except Exception as e:  # noqa: BLE001
+        print(f"  TVmaze failed for {id_} ({e})", file=sys.stderr)
+        return old or {}
+    TVINFO[id_] = info
+    return info
+
+
+def badge(info):
+    """NEW SEASON (premiered in the last 60 days) / NEW EPISODE (aired in the last 10 days)."""
+    if not info:
+        return None
+    if info.get("premiere") and info["premiere"] >= (TODAY - timedelta(days=60)).isoformat() and (info.get("season") or 0) > 1:
+        return "NEW SEASON"
+    if info.get("last") and info["last"] >= (TODAY - timedelta(days=10)).isoformat():
+        return "NEW EPISODE"
+    if info.get("premiere") and info["premiere"] >= (TODAY - timedelta(days=60)).isoformat():
+        return "NEW"
+    return None
+
+
+# ---------- the catalog for "More like this" / "For you" ----------
+def catalog(titles, langs):
+    """[id, title, year, kind, genre bits, rating x10, votes, flags]; kind 0 movie 1 show 2 special;
+    flags 1 = not in English."""
+    en, other = langs
+    out = []
+    for t in titles.values():
+        kind = 1 if t["type"] in TV else 0 if t["type"] == "movie" else 2 if is_standup(t, langs) else None
+        if kind is None:
+            continue
+        need = 3000 if kind == 1 else 1000 if kind == 2 else 6000
+        if t["votes"] < need:
+            continue
+        foreign = t["id"] in other and t["id"] not in en
+        if foreign and t["votes"] < 60000:
+            continue
+        bits = 0
+        for g in t["g"]:
+            bits |= GBIT.get(g, 0)
+        out.append([t["id"], t["title"][:120], t["year"], kind, bits, round(t["rating"] * 10), t["votes"], 1 if foreign else 0])
+    out.sort(key=lambda x: -x[6])
     return out
 
 
-def interleave(a, b):
+def christmas_titles(titles, langs):
+    """The CHRISTMAS list (matched by title + year in IMDb's data) plus well-known titles that are
+    clearly Christmas ones, most relevant first."""
+    want = {(n.lower(), y) for n, y in CHRISTMAS}
+    words = ("christmas", "santa", "grinch", "xmas", "noel", "nutcracker", "elf")
     out = []
-    for i in range(max(len(a), len(b))):
-        if i < len(a):
-            out.append(a[i])
-        if i < len(b):
-            out.append(b[i])
+    for t in titles.values():
+        if t["type"] not in ("movie", "tvMovie", "tvSpecial", "tvMiniSeries"):
+            continue
+        name = t["title"].lower()
+        listed = (name, t["year"]) in want
+        clear = any(w in name.split() or w + "'s" in name or w in name.replace(":", " ").split() for w in words)
+        if (listed or (clear and t["votes"] >= 8000)) and allowed(t, langs):
+            out.append(t)
+    out.sort(key=lambda t: relevance(t, 8000, 6.5), reverse=True)
     return out
 
 
 def main(path):
     full_dir = os.path.join(os.path.dirname(path), "browse")
     os.makedirs(full_dir, exist_ok=True)
-    old = {}
-    try:                                   # a row that fails today keeps yesterday's titles
-        with open(path, encoding="utf-8") as f:
-            old = {r["id"]: r["items"] for r in json.load(f).get("rows", [])}
+    # Yesterday's lookups: titles needn't be looked up again (posters, TVmaze).
+    for name in os.listdir(full_dir):
+        if name.endswith(".json") and name not in ("catalog.json", "tvinfo.json"):
+            try:
+                with open(os.path.join(full_dir, name), encoding="utf-8") as f:
+                    for e in json.load(f).get("items", []):
+                        if e.get("id") and e.get("poster"):
+                            IMDB_CACHE.setdefault(e["id"], {"poster": e["poster"], "stars": e.get("stars", "")})
+            except Exception:  # noqa: BLE001
+                pass
+    try:
+        with open(os.path.join(full_dir, "tvinfo.json"), encoding="utf-8") as f:
+            TVINFO.update(json.load(f))
     except Exception:  # noqa: BLE001
         pass
-    for r in ROWS:                         # yesterday's full lists: their titles needn't be looked up again
-        try:
-            with open(os.path.join(full_dir, r["id"] + ".json"), encoding="utf-8") as f:
-                items = json.load(f).get("items", [])
-            old[r["id"]] = items if len(items) > len(old.get(r["id"], [])) else old.get(r["id"], [])
-            for e in items:
-                if e.get("id") and e.get("poster"):
-                    IMDB_CACHE.setdefault(e["id"], e)
-        except Exception:  # noqa: BLE001
-            pass
-    rows = []
-    films_by, shows_by = {}, {}
+    old_rows = {}
     try:
-        print("Wikidata: films…", file=sys.stderr)
-        films_by = wd_genres("film", FILM_TYPES, 2000, 6)
-        print("Wikidata: TV series…", file=sys.stderr)
-        shows_by = wd_genres("tv", TV_TYPES, None, 4)
-    except Exception as e:  # noqa: BLE001
-        print(f"  Wikidata failed: {e}", file=sys.stderr)
+        with open(path, encoding="utf-8") as f:
+            old_rows = {r["id"]: r for r in json.load(f).get("rows", [])}
+    except Exception:  # noqa: BLE001
+        pass
+
+    titles = load_titles()
+    langs = languages()
+    in_season = TODAY.month in (11, 12)
+    rows = []
     for r in ROWS:
+        if r.get("season") and TODAY.month not in r["season"]:
+            continue
         print(f"{r['name']}…", file=sys.stderr)
         try:
-            if r.get("trending"):
-                items = resolve(trending(), FULL_ROW)
-            elif r.get("christmas"):
-                items = christmas()
-            elif r.get("adultswim"):
-                items = resolve(adult_swim(), FULL_ROW)
-            elif r.get("standup"):
-                items = resolve(standup(), FULL_ROW)
-            else:                          # 3 films : 2 shows, each most popular first
-                films = resolve(ranked(films_by, r["film"]), FULL_ROW * 3 // 5)
-                shows = resolve(ranked(shows_by, r["tv"]), FULL_ROW * 2 // 5, {f["id"] for f in films})
-                items = interleave3(films, shows)[:FULL_ROW]
+            src = r.get("source")
+            if src == "trending":
+                ids = trending()
+                pick = [titles[i] for i in ids if i in titles and titles[i]["votes"] >= 2000 and allowed(titles[i], langs)
+                        and titles[i]["type"] in MAIN | {"tvMovie", "tvSpecial"}]
+            elif src == "christmas":
+                pick = christmas_titles(titles, langs)
+            elif src == "new":
+                pick = [t for t in titles.values() if t["type"] in MAIN and t["year"] >= Y - 1 and allowed(t, langs)
+                        and t["votes"] >= (2500 if t["type"] in TV else 5000)]
+                pick.sort(key=lambda t: math.log10(t["votes"]) * (weighted(t, 15000) / 10) ** 3, reverse=True)
+            elif src == "toprated":
+                pick = [t for t in titles.values() if t["type"] in MAIN and t["votes"] >= 150000 and allowed(t, langs)
+                        and not t["g"] & {"Documentary"}]
+                pick.sort(key=lambda t: weighted(t, 100000, 7.0), reverse=True)
+            elif src == "adultswim":
+                ids = adult_swim()
+                pick = [titles[i] for i in ids if i in titles and titles[i]["votes"] >= 1000]
+                pick.sort(key=lambda t: relevance(t, 5000, 7.0), reverse=True)
+            elif src == "standup":
+                pick = [t for t in titles.values() if is_standup(t, langs)]
+                pick.sort(key=lambda t: relevance(t, 3000, 6.8), reverse=True)
+            else:
+                pick = ranked(titles, r["test"], langs)
+            items = cards(pick, FULL_ROW)
         except Exception as e:  # noqa: BLE001  (one broken row never stops the others)
             print(f"  row failed: {e}", file=sys.stderr)
             items = []
-        if not items and old.get(r["id"]):
-            items = old[r["id"]]
+        if not items and old_rows.get(r["id"]):
+            items = old_rows[r["id"]]["items"]
             print("  kept yesterday's titles", file=sys.stderr)
-        print(f"  {len(items)} titles", file=sys.stderr)
+        print(f"  {len(items)} titles: " + ", ".join(i["title"] for i in items[:6]), file=sys.stderr)
         if items:
-            row = {"id": r["id"], "name": r["name"], "items": items[:PER_ROW], "total": len(items)}
-            if len(items) > PER_ROW:
-                row["more"] = f"browse/{r['id']}.json"
-                with open(os.path.join(full_dir, r["id"] + ".json"), "w", encoding="utf-8") as f:
-                    json.dump({"id": r["id"], "items": items}, f, ensure_ascii=False, separators=(",", ":"))
-            rows.append(row)
+            rows.append({"id": r["id"], "name": r["name"], "items": items})
+    # Keep Adult Swim 4th and Stand-Up 5th: out of season New & Popular takes Christmas's place.
+    if not in_season:
+        order = ["trending", "new", "comedy", "adultswim", "standup"]
+    else:
+        order = ["trending", "christmas", "comedy", "adultswim", "standup", "new"]
+    rows.sort(key=lambda r: (order.index(r["id"]) if r["id"] in order else 99, [x["id"] for x in ROWS].index(r["id"])))
+
+    # NEW SEASON / NEW EPISODE badges for shows (TVmaze; at most 700 look-ups a day, cached)
+    budget = TV_BUDGET
+    for r in rows:
+        for i, e in enumerate(r["items"]):
+            if not e.get("isTv"):
+                continue
+            fresh = e["id"] in TVINFO and TVINFO[e["id"]].get("checked", "") >= (TODAY - timedelta(days=2)).isoformat()
+            if not fresh:
+                if budget <= 0 or i >= 150:
+                    info = TVINFO.get(e["id"])
+                else:
+                    budget -= 1
+                    info = tv_info(e["id"])
+            else:
+                info = TVINFO[e["id"]]
+            b = badge(info)
+            if b:
+                e["badge"] = b
+            elif "badge" in e:
+                del e["badge"]
+    with open(os.path.join(full_dir, "tvinfo.json"), "w", encoding="utf-8") as f:
+        json.dump(TVINFO, f, separators=(",", ":"))
+
     if len(rows) < 3:
         sys.exit("too few rows built; keeping the old browse.json")
-    data = {"updated": datetime.now(timezone.utc).strftime("%Y-%m-%d"), "rows": rows}
+    out_rows = []
+    for r in rows:
+        row = {"id": r["id"], "name": r["name"], "items": r["items"][:PER_ROW], "total": len(r["items"])}
+        if len(r["items"]) > PER_ROW:
+            row["more"] = f"browse/{r['id']}.json"
+            with open(os.path.join(full_dir, r["id"] + ".json"), "w", encoding="utf-8") as f:
+                json.dump({"id": r["id"], "items": r["items"]}, f, ensure_ascii=False, separators=(",", ":"))
+        out_rows.append(row)
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"wrote {path}: {len(rows)} rows", file=sys.stderr)
+        json.dump({"updated": TODAY.isoformat(), "rows": out_rows}, f, ensure_ascii=False, separators=(",", ":"))
+    cat = catalog(titles, langs)
+    with open(os.path.join(full_dir, "catalog.json"), "w", encoding="utf-8") as f:
+        json.dump({"updated": TODAY.isoformat(), "genres": GENRES, "items": cat}, f, ensure_ascii=False, separators=(",", ":"))
+    print(f"wrote {path}: {len(out_rows)} rows; catalog: {len(cat)} titles", file=sys.stderr)
 
 
 if __name__ == "__main__":
