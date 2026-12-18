@@ -134,6 +134,13 @@
       cmd('cursor', { x: state.w + 500, y: state.h + 500 });   // parked off screen
     }, S.hideCursorAfterMs);
   }
+  // Cursor out of sight until it's needed (the next arrow / OK press brings it back to the middle).
+  function park() {
+    clearTimeout(hideTimer);
+    if (!state.open || !state.w) return;
+    hiddenAt = { x: state.w + 500, y: state.h + 500 };
+    cmd('cursor', hiddenAt);
+  }
   function reveal() {          // true if the cursor was hidden (this press only shows it)
     if (!hiddenAt) return false;
     if (state.w && (hiddenAt.x > state.w || hiddenAt.y > state.h)) cmd('center');   // was never on screen
@@ -168,6 +175,7 @@
       // send it again now; it applies to the next website opened.
       if (s && s.nav && !s.navReady) sendNav();
       if (S.startMode === 'buttons' && s && s.nav && s.navReady) setMode('buttons');
+      else park();                                    // no cursor while the page sets itself up
     });
     clearTimeout(modeTimer); switchedByHand = false; backAt = 0; modeTimerStarted = false;
     locked = true; clearTimeout(lockFallback);
@@ -198,7 +206,7 @@
         cmd('center');
         cmd('tap', null, true);
         if (was === 'buttons') setTimeout(() => { if (mode === 'cursor' && state.open) setMode('buttons', true); }, 700);
-        else idle();
+        else setTimeout(park, 300);                     // hidden again right after the click
       }
       if (S.autoHold) setTimeout(() => { cmd('center'); cmd('down', null, true); }, S.autoHoldAfterMs);
     }, S.autoClickAfterMs || 0);
