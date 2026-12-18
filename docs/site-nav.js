@@ -392,6 +392,26 @@
     if (d[MSG] === 'seek' && ev.source === window.parent) seekHere(d.delta);
     else if (d[MSG] === 'seektop' && TOP) seekHere(d.delta);
   });
+  // ---------- the button-mode banner (light, short) ----------
+  let bannerEl = null, bannerTimer = null;
+  function showBanner() {
+    try {
+      if (!bannerEl || !bannerEl.isConnected) {
+        bannerEl = document.createElement('div');
+        bannerEl.id = '__vtvBanner';
+        bannerEl.style.cssText = 'position:fixed;z-index:2147483647;left:50%;bottom:4%;transform:translateX(-50%);' +
+          'background:rgba(0,0,0,.56);color:#fff;font:500 20px system-ui,sans-serif;padding:8px 22px;border-radius:10px;' +
+          'pointer-events:none;white-space:nowrap';
+        (document.body || document.documentElement).appendChild(bannerEl);
+      }
+      bannerEl.textContent = 'Button mode on  ·  OK ×3 = cursor mode  ·  Menu ☰ = next episode';
+      bannerEl.style.display = 'block';
+      clearTimeout(bannerTimer);
+      bannerTimer = setTimeout(() => { if (bannerEl) bannerEl.style.display = 'none'; }, 6000);
+    } catch (x) { }
+  }
+  if (TOP) window.addEventListener('message', ev => { if (ev.data && typeof ev.data === 'object' && ev.data[MSG] === 'banner') showBanner(); });
+
   // ---------- tell the app when the episode is ending (for autoplay of the next one) ----------
   // 20 s before the end (the credits) and at the end. Newer app versions pass this on to the app's
   // page; older ones ignore it. Nothing else about the website is sent.
@@ -470,6 +490,10 @@
       ev.preventDefault();
       ev.stopImmediatePropagation();
       move(dir, null);
+    } else if (ev.key === 'End') {                // site-control.js: show the button-mode banner
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      if (TOP) showBanner(); else window.top.postMessage({ [MSG]: 'banner' }, '*');
     } else if (ev.key === 'PageUp' || ev.key === 'PageDown') {   // ⏪ ⏩ on the remote (sent by site-control.js)
       ev.preventDefault();
       ev.stopImmediatePropagation();
@@ -553,7 +577,7 @@
   // top of the video or on top of the page is hidden as soon as it shows, and kept hidden.
   // Kept: the player itself (anything that holds the video or a player-sized frame / canvas),
   // the player's own controls, and normal page layout (something that isn't on top of anything).
-  function isOurs(e) { return e.id === '__vtvRing'; }
+  function isOurs(e) { return e.id === '__vtvRing' || e.id === '__vtvBanner' || e.id === '__vtvTime'; }
   function area(r) { return Math.max(0, r.width) * Math.max(0, r.height); }
   function coverage(r, m) {   // how much of rect m is covered by rect r (0..1)
     const w = Math.min(r.right, m.right) - Math.max(r.left, m.left), h = Math.min(r.bottom, m.bottom) - Math.max(r.top, m.top);

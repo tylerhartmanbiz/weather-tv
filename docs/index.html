@@ -687,6 +687,15 @@ function cancelUpNext() {
   $('upnext').classList.add('hide');
   upNext = null;
 }
+// Menu ☰ on the website: the next episode right now (site-control.js calls this).
+window.nextEpisodeNow = () => {
+  const n = nextOfWatching();
+  if (!n) return watching && watching.isTv ? 'This is the last episode' : 'No next episode for a movie';
+  upNext = upNext || { where: 'site', n, name: '', left: 0, timer: null };
+  upNext.n = n; upNext.where = 'site';
+  playNext();
+  return '';
+};
 function playNext() {
   if (!upNext) return;
   const { n, where } = upNext;

@@ -99,6 +99,9 @@
     pendingOk = setTimeout(() => { pendingOk = null; const f = pendingFns; pendingFns = []; f.forEach(g => g()); },
       Math.max(0, S.multiPressMs - (Date.now() - lastOkAt)));
   }
+  // The button-mode banner: drawn inside the website by site-nav.js (lighter than the app's own
+  // bar). The app can only press keys there, so the End key is the signal to show it.
+  function banner() { cmd('key', { code: 'end' }); }
   function note(text) {
     clearTimeout(hintTimer);
     cmd('hint', { text });
@@ -112,7 +115,7 @@
       if (!hiddenAt && state.w) hiddenAt = { x: state.x, y: state.y };
       if (state.w) cmd('cursor', { x: state.w + 500, y: state.h + 500 });   // cursor off screen
       cmd('focus');
-      if (!quiet) note('Button mode: ◀ ▲ ▼ ▶ move between buttons · OK press · OK ×3 = cursor');
+      if (!quiet) banner();
     } else {
       if (!reveal()) cmd('center');
       idle();
@@ -140,6 +143,9 @@
   }
 
   let modeTimer = null, switchedByHand = false, backAt = 0, modeTimerStarted = false;
+  // Until button mode has come on (S.buttonsAfterMs after the page loaded) the remote does
+  // nothing but Back, so nothing is pressed or moved by accident while the page sets itself up.
+  let locked = true, lockFallback = null;
   // Back closes the website only when pressed twice (one press could be a mistake).
   function backPressed() {
     const now = Date.now();
@@ -164,17 +170,20 @@
       if (S.startMode === 'buttons' && s && s.nav && s.navReady) setMode('buttons');
     });
     clearTimeout(modeTimer); switchedByHand = false; backAt = 0; modeTimerStarted = false;
+    locked = true; clearTimeout(lockFallback);
+    lockFallback = setTimeout(() => { if (!modeTimerStarted) { modeTimerStarted = true; startButtonsTimer(); } }, 25000);
     if (S.hint) cmd('hint', { text: S.hint });
   }
 
   let autoTimer = null;
   function startButtonsTimer() {
     clearTimeout(modeTimer);
-    if (S.buttonsAfterMs != null) modeTimer = setTimeout(() => {
+    modeTimer = setTimeout(() => {
+      locked = false;                                   // the remote works from now on
       if (switchedByHand || mode === 'buttons' || !state.open || !(state.nav && state.navReady)) return;
       if (holding) cmd('up');
       setMode('buttons');
-    }, S.buttonsAfterMs);
+    }, S.buttonsAfterMs == null ? 0 : S.buttonsAfterMs);
   }
   function onVisible() {         // the website's page just appeared (loaded)
     if (!modeTimerStarted) { modeTimerStarted = true; startButtonsTimer(); }
@@ -195,6 +204,22 @@
     }, S.autoClickAfterMs || 0);
   }
 
+  // Menu ☰: a short press = the next episode now; hold it (about 1 s) = remove whatever lies on
+  // top of the video (press-and-hold again to put it back).
+  let menuHeld = false;
+  function menuKey(k) {
+    if (k.down) {
+      if (k.repeat === 0) menuHeld = false;
+      else if (!menuHeld && k.held >= 800) {
+        menuHeld = true;
+        if (state.nav) { cmd('key', { code: 'escape' }); note('Removed what was on top of the video'); }
+      }
+      return;
+    }
+    if (menuHeld) { menuHeld = false; return; }
+    const why = window.nextEpisodeNow ? window.nextEpisodeNow() : 'No next episode';
+    if (why) note(why);
+  }
   function onButtonsKey(k) {     // button mode: real key presses on the page
     switch (k.key) {
       case 'left': case 'right': case 'up': case 'down':
@@ -212,13 +237,12 @@
       case 'back':
         if (!k.down) backPressed();
         break;
-      case 'menu':                                   // remove what lies on top of the video
-        if (k.down && k.repeat === 0) { cmd('key', { code: 'escape' }); note('Removed what was on top of the video'); }
-        break;
     }
   }
 
   function onKey(k) {
+    if (locked && k.key !== 'back') return;            // not yet: only Back works
+    if (k.key === 'menu') { menuKey(k); return; }
     if (k.key === 'ok' && k.down && k.repeat === 0 && countOk()) { swallow = 'ok'; return; }
     if (swallow === 'ok' && k.key === 'ok') { if (!k.down) swallow = null; return; }
     if (mode === 'buttons') { onButtonsKey(k); return; }
@@ -247,9 +271,6 @@
         break;
       case 'rewind': case 'forward':        // ⏪ ⏩: rewind / fast-forward the video (newer app)
         if (k.down && state.nav) cmd('key', { code: k.key === 'rewind' ? 'pageup' : 'pagedown' });
-        break;
-      case 'menu':                          // remove what lies on top of the video (newer app)
-        if (k.down && k.repeat === 0 && state.nav) { cmd('key', { code: 'escape' }); note('Removed what was on top of the video'); }
         break;
       case 'playpause':                     // also grabs / lets go
         if (k.down && k.repeat === 0) cmd(holding ? 'up' : 'down');
