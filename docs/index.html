@@ -166,7 +166,7 @@
 <div id="info" class="fade"><p id="title"></p><p id="desc"></p><div id="meta"></div></div>
 
 <div id="search" class="overlay hide"><div class="col">
-  <input id="q" type="search" placeholder="Search movies & TV shows" maxlength="100" autocomplete="off">
+  <input id="q" type="search" placeholder="Search movies & TV shows" maxlength="100" autocomplete="off" enterkeyhint="search" inputmode="search">
   <ul id="results"></ul>
   <div id="hint">▼ to pick a result · OK to open · Back to close</div>
 </div><div id="home"></div></div>
@@ -1493,7 +1493,9 @@ document.addEventListener('keydown', e => {
     if (document.activeElement === q) {
       if (k === 'ArrowDown' && !q.value.trim()) { const r = homeRows()[0]; if (r) { focusRow(r); e.preventDefault(); } }
       else if (k === 'ArrowDown') { if (focusResult(0)) e.preventDefault(); }
-      else if (k === 'Enter') { e.preventDefault(); if (results.length) openDetail(results[0]); else runSearch(q.value.trim()); }
+      // OK on the search box is the TV's own: it opens the on-screen keyboard (never blocked).
+      // (The keyboard's Search key also arrives as Enter: just search again; ▼ goes to the results.)
+      else if (k === 'Enter') { if (q.value.trim()) runSearch(q.value.trim()); }
       else if (k === 'Escape') closeOverlay();
       return; // other keys type into the box
     }
