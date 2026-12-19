@@ -392,46 +392,6 @@
     if (d[MSG] === 'seek' && ev.source === window.parent) seekHere(d.delta);
     else if (d[MSG] === 'seektop' && TOP) seekHere(d.delta);
   });
-  // ---------- black loading cover while the page sets itself up ----------
-  // Covers the website from the start until about 4 s after the automatic middle click (that click
-  // comes 3 s after the page appears, so: 7 s after the page appears; at most 12 s). Touches go
-  // through it, so everything underneath works as before. Once per website visit. No text.
-  let cover = null;
-  function showCover() {
-    try { if (sessionStorage.getItem('__vtvCovered')) return; sessionStorage.setItem('__vtvCovered', '1'); } catch (x) { }
-    const add = () => {
-      if (cover || !document.documentElement) return;
-      const st = document.createElement('style');
-      st.textContent = '@keyframes __vtvspin{to{transform:rotate(360deg)}}';
-      cover = document.createElement('div');
-      cover.id = '__vtvCover';
-      cover.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#000;pointer-events:none;' +
-        'display:flex;align-items:center;justify-content:center;transition:opacity .4s';
-      const ring = document.createElement('div');
-      ring.style.cssText = 'width:44px;height:44px;border-radius:50%;border:4px solid rgba(255,255,255,.15);' +
-        'border-top-color:#fff;animation:__vtvspin .9s linear infinite';
-      cover.append(st, ring);
-      document.documentElement.appendChild(cover);
-    };
-    add();
-    if (!cover) document.addEventListener('readystatechange', add, { once: true });
-    const lift = () => setTimeout(hideCover, 7000);           // the page has appeared
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', lift, { once: true }); else lift();
-    setTimeout(hideCover, 12000);
-  }
-  function hideCover() {
-    if (!cover) return;
-    const c = cover;
-    c.style.opacity = '0';
-    setTimeout(() => c.remove(), 450);
-  }
-  if (TOP) {
-    showCover();
-    // the site may rebuild the page: keep the cover on top until it's lifted
-    new MutationObserver(() => { if (cover && cover.isConnected && document.documentElement.lastElementChild !== cover && !cover.style.opacity) document.documentElement.appendChild(cover); })
-      .observe(document.documentElement, { childList: true });
-  }
-
   // ---------- the button-mode banner (light, short) ----------
   let bannerEl = null, bannerTimer = null;
   function showBanner() {
@@ -617,7 +577,7 @@
   // top of the video or on top of the page is hidden as soon as it shows, and kept hidden.
   // Kept: the player itself (anything that holds the video or a player-sized frame / canvas),
   // the player's own controls, and normal page layout (something that isn't on top of anything).
-  function isOurs(e) { return e.id === '__vtvRing' || e.id === '__vtvBanner' || e.id === '__vtvTime' || e.id === '__vtvCover'; }
+  function isOurs(e) { return e.id === '__vtvRing' || e.id === '__vtvBanner' || e.id === '__vtvTime'; }
   function area(r) { return Math.max(0, r.width) * Math.max(0, r.height); }
   function coverage(r, m) {   // how much of rect m is covered by rect r (0..1)
     const w = Math.min(r.right, m.right) - Math.max(r.left, m.left), h = Math.min(r.bottom, m.bottom) - Math.max(r.top, m.top);
