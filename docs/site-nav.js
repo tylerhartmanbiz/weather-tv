@@ -400,7 +400,8 @@
         bannerEl = document.createElement('div');
         bannerEl.id = '__vtvBanner';
         bannerEl.style.cssText = 'position:fixed;z-index:2147483647;left:50%;bottom:4%;transform:translateX(-50%);' +
-          'background:rgba(0,0,0,.56);color:#fff;font:500 11px system-ui,sans-serif;padding:4px 11px;border-radius:6px;' +
+          'background:rgba(0,0,0,.56);color:#f2f4f7;font:600 13px/1.3 system-ui,sans-serif;letter-spacing:.02em;padding:5px 14px;' +
+          'border-radius:999px;border:1px solid rgba(255,255,255,.14);box-shadow:0 2px 10px rgba(0,0,0,.35);' +
           'pointer-events:none;white-space:nowrap';
         (document.body || document.documentElement).appendChild(bannerEl);
       }
