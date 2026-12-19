@@ -213,9 +213,9 @@
     }, S.autoClickAfterMs || 0);
   }
 
-  // Menu ☰: a short press = the next episode now; hold it (about 1 s) = remove whatever lies on
+  // Menu ☰: pressed twice = the next episode now; hold it (about 1 s) = remove whatever lies on
   // top of the video (press-and-hold again to put it back).
-  let menuHeld = false;
+  let menuHeld = false, menuAt = 0;
   function menuKey(k) {
     if (k.down) {
       if (k.repeat === 0) menuHeld = false;
@@ -226,6 +226,10 @@
       return;
     }
     if (menuHeld) { menuHeld = false; return; }
+    // Pressed twice (within 2 s) = the next episode; once only asks for the second press.
+    const now = Date.now();
+    if (now - menuAt > 2000) { menuAt = now; note('Press Menu ☰ again for the next episode'); return; }
+    menuAt = 0;
     const why = window.nextEpisodeNow ? window.nextEpisodeNow() : 'No next episode';
     if (why) note(why);
   }

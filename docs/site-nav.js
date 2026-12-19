@@ -405,7 +405,7 @@
           'pointer-events:none;white-space:nowrap';
         (document.body || document.documentElement).appendChild(bannerEl);
       }
-      bannerEl.textContent = text || 'Button mode on  ·  OK ×3 → cursor mode  ·  Menu ☰ → next episode';
+      bannerEl.textContent = text || 'Button mode on  ·  OK ×3 → cursor mode  ·  Menu ☰ ×2 → next episode';
       bannerEl.style.display = 'block';
       clearTimeout(bannerTimer);
       bannerTimer = setTimeout(() => { if (bannerEl) bannerEl.style.display = 'none'; }, ms || 6000);
