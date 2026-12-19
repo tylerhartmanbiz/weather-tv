@@ -394,7 +394,7 @@
   });
   // ---------- the button-mode banner (light, short) ----------
   let bannerEl = null, bannerTimer = null;
-  function showBanner() {
+  function showBanner(text, ms) {
     try {
       if (!bannerEl || !bannerEl.isConnected) {
         bannerEl = document.createElement('div');
@@ -405,13 +405,21 @@
           'pointer-events:none;white-space:nowrap';
         (document.body || document.documentElement).appendChild(bannerEl);
       }
-      bannerEl.textContent = 'Button mode on  ·  OK ×3 = cursor mode  ·  Menu ☰ = next episode';
+      bannerEl.textContent = text || 'Button mode on  ·  OK ×3 → cursor mode  ·  Menu ☰ → next episode';
       bannerEl.style.display = 'block';
       clearTimeout(bannerTimer);
-      bannerTimer = setTimeout(() => { if (bannerEl) bannerEl.style.display = 'none'; }, 6000);
+      bannerTimer = setTimeout(() => { if (bannerEl) bannerEl.style.display = 'none'; }, ms || 6000);
     } catch (x) { }
   }
   if (TOP) window.addEventListener('message', ev => { if (ev.data && typeof ev.data === 'object' && ev.data[MSG] === 'banner') showBanner(); });
+  // As soon as the page loads (once per visit): "Don't touch anything…" for 3 s.
+  if (TOP) {
+    const first = () => {
+      try { if (sessionStorage.getItem('__vtvHello')) return; sessionStorage.setItem('__vtvHello', '1'); } catch (x) { }
+      showBanner("Don't touch anything…", 3000);
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', first, { once: true }); else first();
+  }
 
   // ---------- tell the app when the episode is ending (for autoplay of the next one) ----------
   // 20 s before the end (the credits) and at the end. Newer app versions pass this on to the app's
