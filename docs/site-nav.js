@@ -411,12 +411,17 @@
       bannerTimer = setTimeout(() => { if (bannerEl) bannerEl.style.display = 'none'; }, ms || 6000);
     } catch (x) { }
   }
-  if (TOP) window.addEventListener('message', ev => { if (ev.data && typeof ev.data === 'object' && ev.data[MSG] === 'banner') showBanner(); });
-  // As soon as the page loads (once per visit): "Don't touch anything…" for 3 s.
+  // The button-mode info already showed right after "Don't touch anything…": the first switch
+  // to button mode (automatic) doesn't show it again; switching yourself (OK x3) does.
+  let skipNextInfo = false;
+  function infoBanner() { if (skipNextInfo) { skipNextInfo = false; return; } showBanner(); }
+  if (TOP) window.addEventListener('message', ev => { if (ev.data && typeof ev.data === 'object' && ev.data[MSG] === 'banner') infoBanner(); });
+  // As soon as the page loads (once per visit): "Don't touch anything…" for 3 s, then the info.
   if (TOP) {
     const first = () => {
       try { if (sessionStorage.getItem('__vtvHello')) return; sessionStorage.setItem('__vtvHello', '1'); } catch (x) { }
       showBanner("Don't touch anything…", 3000);
+      setTimeout(() => { showBanner(); skipNextInfo = true; }, 3000);
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', first, { once: true }); else first();
   }
@@ -551,7 +556,7 @@
       ev.preventDefault();
       ev.stopImmediatePropagation();
       setButtons(true);
-      if (TOP) showBanner(); else window.top.postMessage({ [MSG]: 'banner' }, '*');
+      if (TOP) infoBanner(); else window.top.postMessage({ [MSG]: 'banner' }, '*');
     } else if (ev.key === 'Home') {               // site-control.js: back to cursor mode
       ev.preventDefault();
       ev.stopImmediatePropagation();
