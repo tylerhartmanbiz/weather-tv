@@ -421,6 +421,54 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', first, { once: true }); else first();
   }
 
+  // ---------- when the video starts playing (in button mode): go to the timeline ----------
+  // Always at least two moves (so the player notices): already on the timeline = up, then down;
+  // otherwise toward it (normally down) until it's reached (one more up + down if that took only
+  // one move).
+  let buttonsOn = false;
+  function setButtons(on) {          // shared by every frame of the website
+    if (TOP) broadcastMode(on); else window.top.postMessage({ [MSG]: 'mode', on: !!on }, '*');
+  }
+  function broadcastMode(on) {
+    buttonsOn = !!on;
+    for (const f of document.querySelectorAll('iframe')) { try { f.contentWindow.postMessage({ [MSG]: 'mode', on: !!on }, '*'); } catch (x) { } }
+  }
+  window.addEventListener('message', ev => {
+    const d = ev.data;
+    if (!d || typeof d !== 'object' || d[MSG] !== 'mode') return;
+    if (TOP) broadcastMode(d.on);
+    else if (ev.source === window.parent) broadcastMode(d.on);
+  });
+  const onTimeline = () => current && current.isConnected && isTimeline(current);
+  function timelineHere() { return candidates().map(c => c.e).find(isTimeline) || null; }
+  let toTimelineBusy = false;
+  function goToTimeline() {
+    const tl = timelineHere();
+    if (toTimelineBusy || !tl) return;
+    toTimelineBusy = true;
+    const cr = current && current.isConnected ? current.getBoundingClientRect() : null;
+    const way = cr && tl.getBoundingClientRect().bottom <= cr.top ? 'up' : 'down';   // toward the timeline
+    const steps = onTimeline() ? ['up', 'down'] : [way];
+    let i = 0, moves = 0;
+    const next = () => {
+      if (i < steps.length) { move(steps[i++], null); moves++; ring(); return setTimeout(next, 180); }
+      if (onTimeline()) {
+        if (moves < 2) { steps.push('up', 'down'); return next(); }     // always at least two moves
+        toTimelineBusy = false; return;
+      }
+      if (moves < 6) { steps.push(way); return next(); }
+      const t = timelineHere();                     // not reachable that way: straight to it
+      if (t) go({ e: t, r: t.getBoundingClientRect() }, 'down', null);
+      ring();
+      toTimelineBusy = false;
+    };
+    next();
+  }
+  document.addEventListener('play', ev => {
+    if (!buttonsOn || !isMovie(ev.target)) return;
+    setTimeout(goToTimeline, 400);                 // let the player show its controls first
+  }, true);
+
   // ---------- tell the app when the episode is ending (for autoplay of the next one) ----------
   // 20 s before the end (the credits) and at the end. Newer app versions pass this on to the app's
   // page; older ones ignore it. Nothing else about the website is sent.
@@ -499,10 +547,15 @@
       ev.preventDefault();
       ev.stopImmediatePropagation();
       move(dir, null);
-    } else if (ev.key === 'End') {                // site-control.js: show the button-mode banner
+    } else if (ev.key === 'End') {                // site-control.js: button mode is on (+ its banner)
       ev.preventDefault();
       ev.stopImmediatePropagation();
+      setButtons(true);
       if (TOP) showBanner(); else window.top.postMessage({ [MSG]: 'banner' }, '*');
+    } else if (ev.key === 'Home') {               // site-control.js: back to cursor mode
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      setButtons(false);
     } else if (ev.key === 'PageUp' || ev.key === 'PageDown') {   // ⏪ ⏩ on the remote (sent by site-control.js)
       ev.preventDefault();
       ev.stopImmediatePropagation();

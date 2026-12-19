@@ -117,6 +117,7 @@
       cmd('focus');
       if (!quiet) banner();
     } else {
+      if (state.nav) cmd('key', { code: 'home' });  // tell site-nav.js: not button mode any more
       if (!reveal()) cmd('center');
       idle();
       if (!quiet) note('Cursor mode · OK ×3 = button mode');
