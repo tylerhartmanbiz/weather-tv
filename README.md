@@ -46,11 +46,13 @@ allowed. If the file has a mistake the TV shows an error (it never quietly uses 
    number of votes): how many people watched and rated it, how well (pulled toward the average
    until enough people voted), and how recent. Kids' titles stay out of adult genres; titles not
    in English (Wikidata's original language) need a very large audience. Trending = Wikipedia's
-   most-read films / shows (released ones). Stand-Up = IMDb TV specials that are only Comedy.
+   most-read films / shows (released ones). Stand-Up = IMDb TV specials that are only Comedy. Cartoons = the most watched and liked
+   animated series that aren't kids' shows or anime.
    Shows get **NEW SEASON** / **NEW EPISODE** badges (TVmaze). Posters: IMDb's public search.
    **For you** (home) and **More like this** (title page) come from `docs/browse/catalog.json`
    (~25k well-known titles): the same kind of title, the same mix of genres, a similar era, well
-   liked by many people, based on what you open, favorite and watch.
+   liked by many people, based on what you open, favorite and watch. More like this starts
+   with the same franchise (sequels / prequels / spin-offs, from Wikidata's series and the name).
    A title's page: the first screen has the title, rating, description and **▶ Play** (it
    says which episode), then season tabs (premiere month, NEW) and episode picture cards (air
    date, ✓ watched, UP NEXT, coming soon). Scroll down for the cast and More like this.

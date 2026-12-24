@@ -9,7 +9,7 @@ pulled toward the average until enough people voted, like IMDb's Top 250), and h
 Kids' titles stay out of adult genres; titles not in English (Wikidata: original language) need
 a very large audience to show up. Also:
   Trending   Wikipedia's most-read films / series of the last 2 days (released ones only)
-  Adult Swim Wikidata: shows whose original broadcaster is Adult Swim, ranked as above
+  Cartoons   animated series that aren't kids' or anime (IMDb genres + Wikidata language)
   Stand-Up   IMDb TV specials / videos that are only Comedy (+ Documentary)
   new season TVmaze: a show's latest season premiere / latest episode (NEW badges)
 Posters come from IMDb's public search (the one the app uses). docs/browse/catalog.json is a
@@ -58,7 +58,7 @@ ROWS = [
     {"id": "christmas", "name": "Christmas", "source": "christmas", "season": (11, 12)},
     {"id": "new", "name": "New & Popular", "source": "new"},
     {"id": "comedy", "name": "Comedy", "test": lambda t: main_kind(t) and "Comedy" in t["g"] and not t["g"] & KIDS},
-    {"id": "adultswim", "name": "Adult Swim", "source": "adultswim"},
+    {"id": "cartoons", "name": "Cartoons", "source": "cartoons"},     # top animated shows that aren't for kids
     {"id": "standup", "name": "Stand-Up", "source": "standup"},
     {"id": "toprated", "name": "Top Rated", "source": "toprated"},
     {"id": "action", "name": "Action & Adventure",
@@ -305,6 +305,29 @@ def languages():
         return set(), set()
 
 
+def franchises(ids):
+    """{IMDb ID: series number} from Wikidata's "part of the series" (P179), for the titles in ids:
+    each title's most specific series (the smallest one with 2+ of these titles; very big
+    groupings such as "films by studio X" are left out)."""
+    q = 'SELECT ?imdb ?ser WHERE { ?s wdt:P179 ?ser; wdt:P345 ?imdb . FILTER(STRSTARTS(?imdb, "tt")) }'
+    body = urllib.parse.urlencode({"query": q}).encode()
+    txt = get("https://query.wikidata.org/sparql", data=body, accept="text/csv", raw=True).decode("utf-8")
+    pairs = []
+    for line in txt.splitlines()[1:]:
+        imdb, _, ser = line.partition(",")
+        if imdb in ids and ser.startswith("http://www.wikidata.org/entity/Q"):
+            pairs.append((imdb, int(ser.rsplit("Q", 1)[1])))
+    size = {}
+    for _, ser in pairs:
+        size[ser] = size.get(ser, 0) + 1
+    best = {}
+    for imdb, ser in pairs:
+        if 2 <= size[ser] <= 40 and (imdb not in best or size[ser] < size[best[imdb]]):
+            best[imdb] = ser
+    print(f"Wikidata: {len(best)} titles in {len(set(best.values()))} series", file=sys.stderr)
+    return best
+
+
 def adult_swim():
     q = """SELECT DISTINCT ?imdb WHERE { ?s wdt:P449 wd:Q379052 ; wdt:P345 ?imdb . FILTER(STRSTARTS(?imdb, "tt")) }"""
     return set(sparql(q, True))
@@ -426,8 +449,8 @@ def badge(info):
 
 # ---------- the catalog for "More like this" / "For you" ----------
 def catalog(titles, langs):
-    """[id, title, year, kind, genre bits, rating x10, votes, flags]; kind 0 movie 1 show 2 special;
-    flags 1 = not in English."""
+    """[id, title, year, kind, genre bits, rating x10, votes, flags, series]; kind 0 movie 1 show
+    2 special; flags 1 = not in English; series = Wikidata series number (0 = none), added in main."""
     en, other = langs
     out = []
     for t in titles.values():
@@ -519,10 +542,12 @@ def main(path):
                 pick = [t for t in titles.values() if t["type"] in MAIN and t["votes"] >= 150000 and allowed(t, langs)
                         and not t["g"] & {"Documentary"}]
                 pick.sort(key=lambda t: weighted(t, 100000, 7.0), reverse=True)
-            elif src == "adultswim":
-                ids = adult_swim()
-                pick = [titles[i] for i in ids if i in titles and titles[i]["votes"] >= 1000]
-                pick.sort(key=lambda t: relevance(t, 5000, 7.0), reverse=True)
+            elif src == "cartoons":
+                # animated series, not kids' (no Family tag), not anime / other languages
+                en, other = langs
+                pick = [t for t in titles.values() if t["type"] in TV and "Animation" in t["g"] and "Family" not in t["g"]
+                        and not (t["id"] in other and t["id"] not in en) and t["votes"] >= 3000]
+                pick.sort(key=lambda t: t["votes"] * (weighted(t, 15000, 7.0) / 10) ** 6, reverse=True)   # most watched + liked
             elif src == "standup":
                 pick = standup_order([t for t in titles.values() if is_standup(t, langs)])
             else:
@@ -539,9 +564,9 @@ def main(path):
             rows.append({"id": r["id"], "name": r["name"], "items": items})
     # Keep Adult Swim 4th and Stand-Up 5th: out of season New & Popular takes Christmas's place.
     if not in_season:
-        order = ["trending", "new", "comedy", "adultswim", "standup"]
+        order = ["trending", "new", "comedy", "cartoons", "standup"]
     else:
-        order = ["trending", "christmas", "comedy", "adultswim", "standup", "new"]
+        order = ["trending", "christmas", "comedy", "cartoons", "standup", "new"]
     rows.sort(key=lambda r: (order.index(r["id"]) if r["id"] in order else 99, [x["id"] for x in ROWS].index(r["id"])))
 
     # NEW SEASON / NEW EPISODE badges for shows (TVmaze; at most 700 look-ups a day, cached)
@@ -580,6 +605,13 @@ def main(path):
     with open(path, "w", encoding="utf-8") as f:
         json.dump({"updated": TODAY.isoformat(), "rows": out_rows}, f, ensure_ascii=False, separators=(",", ":"))
     cat = catalog(titles, langs)
+    try:
+        ser = franchises({x[0] for x in cat})
+    except Exception as e:  # noqa: BLE001
+        print(f"  series failed ({e})", file=sys.stderr)
+        ser = {}
+    for x in cat:
+        x.append(ser.get(x[0], 0))                 # [8] = series number (0 = none)
     with open(os.path.join(full_dir, "catalog.json"), "w", encoding="utf-8") as f:
         json.dump({"updated": TODAY.isoformat(), "genres": GENRES, "items": cat}, f, ensure_ascii=False, separators=(",", ":"))
     print(f"wrote {path}: {len(out_rows)} rows; catalog: {len(cat)} titles", file=sys.stderr)

@@ -1236,7 +1236,8 @@ function loadCatalog() {
       const gs = Array.isArray(d.genres) ? d.genres : CAT_GENRES;
       catalog = (d.items || []).filter(x => Array.isArray(x) && IMDB_ID.test(String(x[0]))).map(x => {
         let bits = 0; gs.forEach((g, i) => { if (x[4] & (1 << i) && GB[g] != null) bits |= GB[g]; });
-        return { id: x[0], title: txt(x[1], 120), year: +x[2] || 0, kind: +x[3] || 0, bits, rating: (+x[5] || 0) / 10, votes: +x[6] || 0, foreign: !!x[7] };
+        return { id: x[0], title: txt(x[1], 120), year: +x[2] || 0, kind: +x[3] || 0, bits, rating: (+x[5] || 0) / 10, votes: +x[6] || 0, foreign: !!x[7],
+                 series: +x[8] || 0 };
       });
       catalogMap = new Map(catalog.map(x => [x.id, x]));
       if (screen === 'detail' && current) renderMore(current);
@@ -1329,11 +1330,27 @@ function pumpPosters() {
 const GENRE_ROWS = [[/comedy|sitcom/i, 'comedy'], [/action|adventure|superhero|war|western/i, 'action'], [/crime|police|gangster|heist/i, 'crime'],
   [/thriller|mystery|suspense|spy|detective/i, 'thriller'], [/horror|supernatural/i, 'horror'], [/science|sci-fi|fantasy/i, 'scifi'],
   [/romance|romantic/i, 'romance'], [/animat|family|children|kids/i, 'family'], [/christmas|holiday/i, 'christmas']];
+// The same franchise first: the other films / shows of its series (Wikidata), or with the same
+// name before a ":" / number ("Dune: Part Two", "Toy Story 3", "Dexter: New Blood"), in order.
+const baseName = t => String(t || '').toLowerCase().replace(/[:–—-].*$/, '').replace(/\s+(part\s+)?([0-9]+|ii|iii|iv|v|vi)\s*$/i, '')
+  .replace(/^the\s+/, '').replace(/[^a-z0-9 ]/g, '').trim();
+function genreOverlap(a, b) { let both = 0, either = 0; for (const g of bitList(a | b)) { either++; if ((a & g) && (b & g)) both++; } return either ? both / either : 0; }
+function sameFranchise(d, seed) {
+  if (!catalog || !catalog.length) return [];
+  const base = baseName(d.title || (seed && seed.title));
+  const out = catalog.filter(c => c.id !== d.id && (
+    (seed && seed.series && c.series === seed.series) ||
+    (base.length >= 4 && baseName(c.title) === base && (!seed || c.kind === seed.kind || (seed.kind < 2 && c.kind < 2)) && c.votes >= 3000
+      && (c.rating >= 6.5 || c.votes >= 50000)
+      && (!seed || ((!c.foreign || seed.foreign) && genreOverlap(seed.bits, c.bits) >= 0.5)))));
+  return out.sort((a, b) => a.year - b.year).slice(0, 12);
+}
 function moreLike(d) {
   const seed = seedOf(d);
   if (seed && catalog && catalog.length) {
-    const recs = recommend([{ entry: seed, weight: 1 }], 24);
-    if (recs.length >= 6) return recs.map(asItem);
+    const fam = sameFranchise(d, seed);
+    const recs = recommend([{ entry: seed, weight: 1 }], 24, fam.map(c => c.id));
+    if (fam.length + recs.length >= 6) return [...fam, ...recs].slice(0, 30).map(asItem);
   }
   // until the catalog has loaded (or for titles it doesn't know): the genre lists
   const rows = browse.filter(r => r.items.some(x => x.id === d.id));
