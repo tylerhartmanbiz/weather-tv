@@ -1010,7 +1010,20 @@ function openSearch() {
   $('search').scrollTop = 0;
 }
 
+// Is the on-screen keyboard up? Typing means yes; leaving the box or opening a title means no.
+let kbOpen = false;
+q.addEventListener('focus', () => { kbOpen = false; });
+q.addEventListener('blur', () => { kbOpen = false; });
+async function openTop() {        // the keyboard's Next: the top result (searching first if needed)
+  const text = q.value.trim();
+  kbOpen = false;
+  q.blur();
+  if (!results.length || searchFor !== text) { clearTimeout(searchTimer); await runSearch(text); }
+  if (q.value.trim() === text && results.length && screen === 'search') openDetail(results[0]);
+  else q.focus();
+}
 q.addEventListener('input', () => {
+  kbOpen = true;
   clearTimeout(searchTimer);
   const text = q.value.trim();
   if (!text) { searchToken++; showHome(true); return; }
@@ -1018,12 +1031,13 @@ q.addEventListener('input', () => {
   searchTimer = setTimeout(() => runSearch(text), 250);
 });
 
+let searchFor = '';
 async function runSearch(text) {
   const token = ++searchToken;
   try {
     const found = await imdbSearch(text);
     if (token !== searchToken) return;
-    results = found;
+    results = found; searchFor = text;
     renderResults(`No titles found for “${text}”.`);
   } catch (e) {
     if (token === searchToken) { results = []; renderResults('Search failed. Check the TV’s internet connection and try again.'); }
@@ -1493,9 +1507,9 @@ document.addEventListener('keydown', e => {
     if (document.activeElement === q) {
       if (k === 'ArrowDown' && !q.value.trim()) { const r = homeRows()[0]; if (r) { focusRow(r); e.preventDefault(); } }
       else if (k === 'ArrowDown') { if (focusResult(0)) e.preventDefault(); }
-      // OK on the search box is the TV's own: it opens the on-screen keyboard (never blocked).
-      // (The keyboard's Search key also arrives as Enter: just search again; ▼ goes to the results.)
-      else if (k === 'Enter') { if (q.value.trim()) runSearch(q.value.trim()); }
+      // Keyboard open (you typed since selecting the box): its Next / Search / Go key = open the top
+      // result. Keyboard closed: OK is the TV's own and opens the on-screen keyboard (never blocked).
+      else if ((k === 'Enter' || k === 'Tab' || k === 'Go' || k === 'Search') && kbOpen && q.value.trim()) { e.preventDefault(); openTop(); }
       else if (k === 'Escape') closeOverlay();
       return; // other keys type into the box
     }
