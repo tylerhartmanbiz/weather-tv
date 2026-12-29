@@ -704,9 +704,81 @@
     return seen > 0.15 && seen < 0.97;    // part see-through, like a 50% white screen
   }
 
+  // ---------- captions stay ----------
+  // Players often draw captions in a see-through layer as big as the video, with only the text at
+  // the bottom (and nothing in it between lines). So what counts is where the TEXT is, not the
+  // layer: just text, in the bottom 30% of the video, no pictures / frames / buttons / links and
+  // no tint or background over the screen. Once recognised, a layer stays recognised.
+  const captions = new WeakSet(), probed = new WeakMap();
+  const CAPTION_NAME = /caption|subtitle|text-?track|\bcues?\b|\bvtt/i;
+  const named = e => CAPTION_NAME.test((e.id || '') + ' ' + (e.getAttribute('class') || ''));
+  const NOT_CAPTION = 'img,picture,video,iframe,embed,object,canvas,button,input,select,textarea,a[href],[role=button],[onclick]';
+  function plain(e) {            // nothing in it that captions don't have
+    if (e.matches(NOT_CAPTION) || e.querySelector(NOT_CAPTION)) return false;
+    const all = [e, ...e.querySelectorAll('*')];
+    if (all.length > 80) return false;
+    for (const x of all) {       // a background (tint, solid, picture) is fine behind a line, not over the screen
+      if (x.getBoundingClientRect().height < innerHeight * 0.5) continue;
+      const st = getComputedStyle(x), m = /rgba?\(([^)]+)\)/.exec(st.backgroundColor || ''), a = m && m[1].split(',')[3];
+      if ((m && (a === undefined || parseFloat(a) > 0.05)) || st.backgroundImage !== 'none' ||
+        (st.backdropFilter && st.backdropFilter !== 'none')) return false;
+    }
+    return true;
+  }
+  function textBox(e) {          // where its visible text is (null = none)
+    let top = Infinity, bottom = -Infinity;
+    const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), r = document.createRange();
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (!n.data.trim() || getComputedStyle(n.parentElement).visibility === 'hidden') continue;
+      r.selectNodeContents(n);
+      for (const c of r.getClientRects()) if (c.width && c.height) { top = Math.min(top, c.top); bottom = Math.max(bottom, c.bottom); }
+    }
+    return bottom > top ? { top, bottom } : null;
+  }
+  function isCaptions(e) {
+    if (!plain(e)) { captions.delete(e); return false; }
+    if (captions.has(e)) return true;
+    const t = textBox(e);
+    // Empty: harmless if clicks go through it, or if it's called captions / subtitles.
+    if (!t) return getComputedStyle(e).pointerEvents === 'none' || named(e);
+    let v = null;
+    for (const m of document.querySelectorAll('video')) { const r = m.getBoundingClientRect(); if (!v || area(r) > area(v)) v = r; }
+    if (!v || area(v) < innerWidth * innerHeight * 0.03) v = screenRect();
+    if ((t.top + t.bottom) / 2 < v.top + v.height * 0.7) return false;
+    captions.add(e);
+    return true;
+  }
+  // Captions and an ad in the same wrapper: hide the rest of it, keep the captions.
+  function spareCaptions(e, why) {
+    const c = [...e.querySelectorAll('[class],[id]')].find(x => named(x) && isCaptions(x));
+    if (!c) return false;
+    for (let x = c; x !== e; x = parentOf(x)) for (const o of parentOf(x).children)
+      if (o !== x && !named(o) && !/^(STYLE|SCRIPT)$/.test(o.tagName)) hide(o, why);
+    return true;
+  }
+  // A layer hidden while it was empty: did caption text turn up in it? (Looked at only when its
+  // text changed; shown and hidden again at once, so nothing is painted.)
+  function wasCaptions(e) {
+    const t = (e.textContent || '').trim();
+    if (!t || t === probed.get(e)) return false;
+    probed.set(e, t);
+    const now = e.style.cssText;
+    for (const [k, v, pr] of before.get(e) || []) { if (v) e.style.setProperty(k, v, pr); else e.style.removeProperty(k); }
+    const yes = isCaptions(e);
+    e.style.cssText = now;
+    return yes;
+  }
+
   const hidden = new Set(), before = new Map();
   function hide(e, why) {
     if (holdsMovie(e)) return;                   // never the movie (or what holds it)
+    if (!hidden.has(e)) {
+      if (isCaptions(e)) {                       // captions stay, but can't catch clicks (ads can't hide as them)
+        if (getComputedStyle(e).pointerEvents !== 'none') e.style.setProperty('pointer-events', 'none', 'important');
+        return;
+      }
+      if (spareCaptions(e, why)) return;
+    }
     if (!before.has(e)) before.set(e, ['display', 'visibility', 'pointer-events'].map(k =>
       [k, e.style.getPropertyValue(k), e.style.getPropertyPriority(k)]));
     e.style.setProperty('display', 'none', 'important');
@@ -761,6 +833,7 @@
     for (const e of [...hidden]) {
       if (!e.isConnected) { hidden.delete(e); before.delete(e); continue; }
       if (holdsMovie(e)) { unhide(e, 'it holds the movie'); continue; }
+      if (wasCaptions(e)) { unhide(e, 'captions'); hide(e, 'captions'); continue; }   // (hide: only stops it catching clicks)
       if (getComputedStyle(e).display !== 'none') hide(e, 'came back');
     }
     if (document.fullscreenElement) return;
@@ -836,7 +909,8 @@
           o = p;
         }
         if (holdsMovie(o) || hidden.has(o)) continue;
-        hide(o, 'Menu: removed by hand'); zapped.add(o); n++;
+        hide(o, 'Menu: removed by hand');
+        if (hidden.has(o)) { zapped.add(o); n++; }        // (captions stay)
       }
     }
     for (const f of document.querySelectorAll('iframe')) { try { f.contentWindow.postMessage({ [MSG]: 'zap' }, '*'); } catch (x) { } }
