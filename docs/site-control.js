@@ -166,7 +166,7 @@
   // ---------- preloading (index.html decides when) ----------
   // The website is open but covered by a copy of the title page, so the remote still belongs to
   // the title page: keys go there (window.preKey). 'closing' = told to close, not gone yet.
-  let pre = null, preStarted = false;       // null | 'open' | 'closing'
+  let pre = null, preStarted = false, revealing = false;       // null | 'open' | 'closing'
   const say = n => cmd('scroll', { dx: 7654321, dy: n });     // to site-nav.js, see there
   // The app shows the website's empty (white) page until it answers. Its hint box is drawn above
   // the website and is nearly black, so blank text as big as the screen makes that dark instead.
@@ -174,7 +174,7 @@
   let dark = false, darkTimer = null;
   function setDark(on) {
     clearTimeout(darkTimer);
-    if (on) darkTimer = setTimeout(() => setDark(false), 8000);
+    if (on) darkTimer = setTimeout(() => setDark(false), 15000);
     if (on === dark) return;
     dark = on;
     cmd('hint', { text: on ? DARK : '' });
@@ -183,16 +183,22 @@
   // say(2) first: otherwise the app may take up to a second to notice that it was closed.
   function closeNow() { if (state.nav) say(2); cmd('close'); }
   function preCancel() { if (pre === 'open') { pre = 'closing'; closeNow(); } }
-  function preEnd() { pre = null; dark = false; clearTimeout(darkTimer); }
+  function preEnd() { pre = null; revealing = false; dark = false; clearTimeout(darkTimer); }
   function reveal() {
     pre = null;
-    setDark(false);
     swallow = 'ok';                         // (the OK press that did this isn't for the website)
     setTimeout(() => { if (swallow === 'ok') swallow = null; }, 1500);
-    say(1);
-    if (preStarted) return unlock();
+    if (preStarted) { say(1); return unlock(); }
+    revealing = true;
+    // Sent once the page is there (before that it would get lost), and again until the video runs.
+    const lift = () => {
+      if (!revealing) return;
+      if (visibleAt) { setDark(false); say(1); }
+      setTimeout(lift, visibleAt ? 1000 : 60);
+    };
+    lift();
     clearTimeout(modeTimer);
-    modeTimer = setTimeout(unlock, 8000);
+    modeTimer = setTimeout(unlock, 13000);
   }
   function onShown() {
     if (pre === 'open') setDark(true);
@@ -214,7 +220,7 @@
     });
     cmd('cursor', { x: 9999, y: 9999 });              // (right away)
     clearTimeout(modeTimer); switchedByHand = false; backAt = 0; modeTimerStarted = false;
-    locked = true; clearTimeout(lockFallback); visibleAt = tapAt = 0; readyEarly = false;
+    locked = true; clearTimeout(lockFallback); visibleAt = tapAt = 0; readyEarly = false; clearTimeout(pinged); pinged = null;
     if (waitTab) waitTab.done(false);
     lockFallback = setTimeout(() => { if (!modeTimerStarted) { modeTimerStarted = true; startButtonsTimer(); } }, 25000);
     if (S.hint) cmd('hint', { text: S.hint });
@@ -227,6 +233,8 @@
   }
   function unlock() {
     if (pre) return;
+    if (revealing) { setDark(false); say(1); }
+    revealing = false;
     clearTimeout(modeTimer);
     locked = false;                                     // the remote works from now on
     if (switchedByHand || mode === 'buttons' || !state.open || !(state.nav && state.navReady)) return;
@@ -235,17 +243,25 @@
   }
   // "checking" from the app: site-nav.js says "ready for the click", then "the video plays" (or the
   // player itself asked for its video, which means the same).
-  let visibleAt = 0, tapAt = 0, readyEarly = false, waitTab = null;
+  let visibleAt = 0, tapAt = 0, readyEarly = false, waitTab = null, pinged = null;
   function onChecking() {
     if (waitTab) {                                       // two pings = switched, only one = not possible
       if (++waitTab.n >= 2) waitTab.done(true);
-      else { const w = waitTab; setTimeout(() => { if (waitTab === w) w.done(false); }, 700); }
+      else { const w = waitTab; setTimeout(() => { if (waitTab === w) w.done(false); }, 1500); }
       return;
     }
     if (!S.quickStart && !pre || !locked) return;
     if (!visibleAt) { readyEarly = true; return; }
-    if (!tapAt) { clearTimeout(autoTimer); autoTimer = setTimeout(autoTap, Math.max(0, 300 - (Date.now() - visibleAt))); }
-    else if (Date.now() - tapAt > 300) { if (pre) preStarted = true; else unlock(); }
+    if (pre && preStarted) return;
+    if (pinged) {                                        // two in a row: the video plays
+      clearTimeout(pinged); pinged = null;
+      clearTimeout(autoTimer);
+      if (pre) preStarted = true; else unlock();
+      return;
+    }
+    const first = !tapAt;                                // one: click, please
+    if (first) { clearTimeout(autoTimer); autoTimer = setTimeout(autoTap, Math.max(0, 300 - (Date.now() - visibleAt))); }
+    pinged = setTimeout(() => { pinged = null; if (!first && locked && state.open) { tapAt = 0; autoTap(); } }, 1800);
   }
   // The next episode is loaded in a hidden tab inside the website (site-nav.js): switch to it and
   // click it. false = not possible (then the website is closed and opened again, as before).
@@ -269,7 +285,7 @@
     if ((!S.autoClick && !S.autoHold) || autoDone) return;
     autoDone = true;
     clearTimeout(autoTimer);
-    autoTimer = setTimeout(autoTap, S.quickStart && readyEarly ? 300 : S.autoClickAfterMs || 0);
+    autoTimer = setTimeout(autoTap, S.quickStart && readyEarly ? 300 : pre ? 8000 : S.autoClickAfterMs || 0);
   }
   function autoTap() {
       if (!state.open || tapAt) return;
@@ -335,6 +351,7 @@
   }
 
   function onKey(k) {
+    if (revealing && k.key === 'back') { if (k.down) { revealing = false; closeNow(); } return; }   // still starting: once is enough
     if (pre) { if (window.preKey) window.preKey(k); return; }
     if (locked && k.key !== 'back') return;            // not yet: only Back works
     if (k.key === 'menu') { menuKey(k); return; }

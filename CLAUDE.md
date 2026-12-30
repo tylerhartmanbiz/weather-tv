@@ -34,12 +34,19 @@ never create files under docs/signal/.
 - `d3e62ad` (Dec 30 2026): quick start + next-episode tab, before preloading behind a copy of the
   title page. (Softer: `PRELOAD.on = false` in `docs/index.html` turns only the preloading off.)
 
+- `b161d93` (Dec 30 2026): first version of the preloading (lost the preload when Play was pressed early).
+
 ## Preloading before Play
 The app always draws the website opaque and on top. So while Play has the focus on a title page,
 `docs/index.html` opens the website with a copy of the title page (copyScreen) that site-nav.js draws
 over it (PRE); underneath it's muted, clicked and paused at the start. Play lifts the copy (reveal,
 sent as `op=scroll` dx=7654321). Keys go to the title page meanwhile (preKey); any key that leaves
 Play closes the website. navscript may be 200000 characters in all: copyScreen shrinks its pictures.
+Title details are fetched while a poster has the focus (remember/titleOnce), so the preload can start
+at once. Play pressed early joins the running preload (or starts one, startPreload(true)); the copy
+stays until the video runs (at most 12 s) and says Getting ready / Ready / Starting next to Play.
+Pings: one = "click the middle" (repeated by site-nav.js while nothing plays), two = "it plays".
+Commands sent before the website's "visible" event are lost. Test with a slow CPU and a late player.
 Until the website answers, its view is empty (white), so site-control.js covers it with the hint box.
 
 ## Quick start and the next-episode tab

@@ -324,21 +324,49 @@ const TVMAZE = 'https://api.tvmaze.com';
 const plain = html => txt(new DOMParser().parseFromString(String(html || ''), 'text/html').body.textContent, 1000);
 let maze = { id: null, show: null, images: null };
 async function mazeShow(id) {
-  if (maze.id !== id) {
+  const m = await remember('maze' + id, async () => {
     const s = await getJson(`${TVMAZE}/lookup/shows?imdb=${id}`);
     if (!Number.isInteger(s.id)) throw new Error('not on TVmaze');
-    maze = { id, show: await getJson(`${TVMAZE}/shows/${s.id}?embed[]=episodes&embed[]=cast&embed[]=seasons`), images: null };
-    try { maze.images = await getJson(`${TVMAZE}/shows/${s.id}/images`); } catch (e) { maze.images = []; }
-  }
-  return maze.show;
+    const [show, images] = await Promise.all([getJson(`${TVMAZE}/shows/${s.id}?embed[]=episodes&embed[]=cast&embed[]=seasons`),
+      getJson(`${TVMAZE}/shows/${s.id}/images`).catch(() => [])]);
+    return { id, show, images };
+  });
+  if (screen !== 'detail' || !current || current.id === id) maze = m;   // (not a late answer for another title)
+  return m.show;
 }
+// Answers kept for this run of the app (the last 40), so a title page opens with everything in it.
+const kept = new Map();
+function remember(key, load) {
+  let p = kept.get(key);
+  if (!p) {
+    p = load();
+    kept.set(key, p);
+    p.catch(() => kept.delete(key));
+    if (kept.size > 40) kept.delete(kept.keys().next().value);
+  }
+  return p;
+}
+// The title you're resting on (home, search): get its details before you open it.
+let aheadTimer = null;
+document.addEventListener('focusin', e => {
+  const it = e.target.item;
+  clearTimeout(aheadTimer);
+  if (!it || !it.id || screen !== 'search') return;
+  aheadTimer = setTimeout(async () => {
+    try {
+      const d = await titleOnce(it.id, !!it.isTv);
+      for (const u of [d.backdrop, d.poster]) if (u && screen === 'search' && document.activeElement === e.target) new Image().src = u;
+    } catch (x) { /* the title page tries again */ }
+  }, 350);
+});
+const titleOnce = (id, isTv) => remember('title' + id, () => imdbTitle(id, isTv));
 const today = () => new Date().toISOString().slice(0, 10);
 const daysAgo = d => (Date.now() - new Date(d + 'T12:00:00').getTime()) / 864e5;
 async function mazeTitle(id) {
-  const s = await mazeShow(id), emb = s._embedded || {}, eps = emb.episodes || [];
+  const s = await mazeShow(id), emb = s._embedded || {}, eps = emb.episodes || [], images = (await kept.get('maze' + id) || {}).images;
   const seasonNumbers = [...new Set(eps.map(e => e.season).filter(n => Number.isInteger(n) && n > 0 && n < 1000))].sort((a, b) => a - b);
   // The widest background picture (16:9 scenes from the show), for the top of the page.
-  const bgs = (maze.images || []).filter(i => i.type === 'background' && i.resolutions);
+  const bgs = (images || []).filter(i => i.type === 'background' && i.resolutions);
   const bg = bgs.sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0))[0];
   const bgUrl = bg ? imgUrl(((bg.resolutions.original || bg.resolutions.medium) || {}).url) : '';
   const seasonInfo = {};
@@ -523,7 +551,7 @@ async function prepareNext(t, season, episode, copy) {
 // The app can only show the website on top of everything. So while you rest on Play, it's opened
 // with a copy of this very screen drawn over it (site-nav.js), and Play only lifts that copy. Any
 // other key closes it again and works here as always.
-const PRELOAD = { on: true, afterMs: 600, againMs: 1500, maxMs: 9 * 60000 };
+const PRELOAD = { on: true, afterMs: 50, againMs: 1000, maxMs: 9 * 60000 };
 let preload = null, preTimer = null, preHold = false, preSeen = '', caught = null, closing = Promise.resolve(), detailDone = '';
 const preKeyOf = (t, s, e) => t.isTv ? `${t.id}:${s}:${e}` : t.id;
 function canPreload() {
@@ -534,13 +562,16 @@ function planPreload() {
   clearTimeout(preTimer);
   if (current && canPreload()) preTimer = setTimeout(startPreload, preSeen === current.id ? PRELOAD.againMs : PRELOAD.afterMs);
 }
-async function startPreload() {
-  if (!canPreload()) return;
-  const t = current, s = pick.season, e = pick.episode, p = preload = { key: preKeyOf(t, s, e), opened: false };
+async function startPreload(now) {       // now = Play was pressed already: don't wait for anything
+  clearTimeout(preTimer);
+  if (now ? preload || !PRELOAD.on || !(window.SiteControl && window.SiteControl.preStart) : !canPreload()) return;
+  const t = current, s = pick.season, e = pick.episode, p = preload = { key: preKeyOf(t, s, e), opened: false, wanted: !!now };
+  let settled;
+  p.opening = new Promise(r => { settled = r; });
   preSeen = t.id;
-  const alive = () => preload === p && screen === 'detail' && current === t;
+  const alive = () => preload === p && current && current.id === t.id && (screen === 'detail' || p.wanted);
   try {
-    const c = await config(), tmpl = t.isTv ? c.openUrlTv : c.openUrl, copy = await copyScreen(window.SiteControl.room());
+    const c = await config(), tmpl = t.isTv ? c.openUrlTv : c.openUrl, copy = await copyScreen(window.SiteControl.room(), now ? 250 : 1200);
     await closing;
     if (!tmpl || !alive()) throw 0;
     await prepareNext(t, s, e, copy);
@@ -554,8 +585,9 @@ async function startPreload() {
     });
     const j = await (await fetch('api/open?async=1&url=' + encodeURIComponent(fillUrl(tmpl, t.id, s, e)), { cache: 'no-store' })).json();
     if (!j.started && pendingOpen) { pendingOpen(j); pendingOpen = null; }
+    settled();
     setTimeout(() => { if (preload === p) { preHold = true; cancelPreload(); } }, PRELOAD.maxMs);
-  } catch (x) { if (preload === p) preload = null; }
+  } catch (x) { if (preload === p) preload = null; settled(); }
 }
 function cancelPreload() {
   clearTimeout(preTimer);
@@ -576,7 +608,7 @@ window.preKey = k => {
 };
 // This screen as it looks now: its styles (sizes no longer depend on the page they're put in), its
 // elements, and the pictures you can see, packed in so they're there at once.
-async function copyScreen(room) {        // room = how many characters it may take in all
+async function copyScreen(room, waitMs) {        // room = how many characters it may take in all
   const css = document.querySelector('style').textContent.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(-?[\d.]+)rem\b/g, 'calc($1 * var(--r))')
     .replace(/:focus\b/g, '.isfocus').replace(/\n\s*/g, '\n') +
     '.appcopy{--r:clamp(14px,1.5vw,28px);font-size:var(--r);position:fixed;inset:0;background:#000;color:#e8ebef;font-family:system-ui,sans-serif;font-weight:400;line-height:normal;text-align:left;letter-spacing:normal;overflow:hidden}';
@@ -593,7 +625,7 @@ async function copyScreen(room) {        // room = how many characters it may ta
     else y.removeAttribute('src');
   });
   const small = copy.outerHTML;
-  await Promise.race([new Promise(r => setTimeout(r, 2500)), Promise.all(pics.map(async ([x, y, r]) => {
+  await Promise.race([new Promise(r => setTimeout(r, waitMs)), Promise.all(pics.map(async ([x, y, r]) => {
     try {
       got.push([await createImageBitmap(await (await fetch(x.src)).blob()), x, y, r]);
     } catch (e) { /* its address stays */ }
@@ -614,6 +646,10 @@ async function copyScreen(room) {        // room = how many characters it may ta
 
 async function openStream(t, season, episode) {
   const key = preKeyOf(t, season, episode);
+  if (preload && preload.key === key) preload.wanted = true;     // on its way: join it, don't start again
+  else if (screen === 'loader' && $('detail').getClientRects().length && !window.SiteControl.pre) { await cancelPreload(); startPreload(true); }
+  if (preload && preload.key === key && !preload.opened) await preload.opening;
+  if (screen !== 'loader') return { error: 'Cancelled.' };     // Back, meanwhile
   if (preload && preload.opened && preload.key === key) {      // ready behind the copy: just show it
     const p = preload;
     preload = null;
@@ -1578,7 +1614,7 @@ async function openDetail(r, fromMore) {
   if (current.plot) { detailDone = r.id; planPreload(); return; }
   const id = r.id;
   try {
-    const full = await imdbTitle(id, !!r.isTv);
+    const full = await titleOnce(id, !!r.isTv);
     if (current && current.id === id) {
       current = { ...current, ...Object.fromEntries(Object.entries(full).filter(([, v]) =>
         v !== '' && v != null && !(Array.isArray(v) && !v.length))) };
@@ -1776,7 +1812,7 @@ function searchBack() {
 // Called by the TV app when Back is pressed. Return true = handled, false = exit the app.
 window.onTvBack = () => {
   if (upNext && upNext.where === 'player') { cancelUpNext(); return true; }
-  if (screen === 'loader') { openToken++; stopVideo(); opened = null; show('detail'); $('openBtn').focus(); return true; }
+  if (screen === 'loader') { openToken++; cancelPreload(); preHold = true; stopVideo(); opened = null; show('detail'); $('openBtn').focus(); return true; }
   if (screen === 'detail' && detailStack.length) {   // back to the title you came from
     const prev = detailStack.pop();
     current = null;

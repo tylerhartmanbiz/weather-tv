@@ -416,7 +416,13 @@
     else {
       for (const [v, m] of wasMuted) v.muted = m;
       wasMuted.clear();
-      if (softMovie) { const v = softMovie; softMovie = null; v.play().catch(() => { }); }
+      if (softMovie) {                     // resume; again if the site's player stops it once more
+        const v = softMovie, at = v.currentTime;
+        let tries = 0;
+        softMovie = null;
+        const go = () => { if (v.paused) v.play().catch(() => { }); if (++tries < 8 && !(v.currentTime > at + .3)) setTimeout(go, 250); };
+        go();
+      }
     }
     for (const f of kids()) try { f.contentWindow.postMessage({ [MSG]: 'soft', on }, '*'); } catch (x) { }
   }
@@ -424,7 +430,7 @@
   document.addEventListener('timeupdate', ev => {
     const v = ev.target;
     if (!isMovie(v) || v.paused || !(v.currentTime > 0) || held) return;
-    if (soft) { softMovie = v; v.pause(); if (!startTold) { startTold = true; ping('started'); } }
+    if (soft) { softMovie = v; v.pause(); tellStarted(); }
     if (!began) { began = true; if (!TOP) window.top.postMessage({ [MSG]: 'began' }, '*'); }
   }, true);
   if (TOP && soft) {
@@ -439,17 +445,32 @@
       d.className = 'appcopy'; d.innerHTML = PRE.html;
       root.append(d);
       document.documentElement.appendChild(titleCopy);
+      // A small note next to Play: is the video ready? (And back in place if the site removes the copy.)
+      const st = root.getElementById('dstatus'), sig = document.createElement('span');
+      if (st) st.append(sig);
+      const mine = titleCopy, tick = () => {
+        if (titleCopy !== mine) return;
+        if (!mine.isConnected) document.documentElement.appendChild(mine);
+        const say = (st && st.textContent !== sig.textContent ? '   ·   ' : '') + (began ? '● Ready' : pressed ? 'Starting…' : 'Getting ready…');
+        if (sig.textContent !== say) sig.textContent = say;
+        setTimeout(tick, 100);
+      };
+      tick();
       for (const [id, x, y] of PRE.scroll) { const e = root.getElementById(id); if (e) { e.scrollLeft = x; e.scrollTop = y; } }
     };
     draw();
     if (!titleCopy) { const o = new MutationObserver(() => { draw(); if (titleCopy) o.disconnect(); }); o.observe(document, { childList: true }); }
   }
+  let pressed = false;
   function reveal() {                      // Play was pressed: the website, playing, instead of the copy
     try { sessionStorage.setItem('__vtvShown', '1'); } catch (x) { }
+    const again = pressed;
+    pressed = true;
     setSoft(false);
+    if (again) return;
     const t0 = Date.now();
     const look = () => {                   // not started yet: the title page stays until it does
-      if (!began && Date.now() - t0 < 6000) return setTimeout(look, 40);
+      if (!began && Date.now() - t0 < 12000) return setTimeout(look, 40);
       if (titleCopy) titleCopy.remove();
       titleCopy = null;
     };
@@ -603,26 +624,45 @@
     };
     look();
   }
-  // Is the middle of the page ready for the click? Each frame looks at its own middle; when that's
-  // another frame, it waits for that one. Quiet page = nothing added for a moment.
-  const readyFrames = new WeakSet();
-  let changedAt = Date.now(), readyTold = false;
+  // Is the middle of the page ready for the click? The innermost frame in the middle decides and
+  // asks for it (one ping). It asks again when the click never arrived, or did nothing: slow
+  // players appear late, and some sites swallow the first click.
+  let changedAt = Date.now(), clickedAt = 0;
   new MutationObserver(() => { changedAt = Date.now(); }).observe(document, { childList: true, subtree: true });
+  const middle = () => document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+  const ask = () => { if (TOP) ping('ready'); else up('ready'); };
   function watchReady() {
     const t0 = Date.now();
+    let asks = 0, askedAt = 0;
     const look = () => {
       const now = Date.now(), age = now - t0;
-      const m = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
-      let ok = !!m && m !== document.body && m !== document.documentElement;
-      if (ok && m.tagName === 'IFRAME') ok = readyFrames.has(m.contentWindow);
-      else ok = ok && age > 250 && (document.readyState === 'complete' || age > 1500) && (now - changedAt > 250 || age > 2500);
-      if (!ok) { if (age < 15000) setTimeout(look, 60); return; }
-      readyTold = true;
-      if (!TOP) up('ready');
-      else if (![...document.querySelectorAll('video')].some(v => !v.paused)) ping('ready');   // (plays already: no click)
+      if (startTold || asks >= 5 || age > 90000) return;
+      setTimeout(look, asks ? 200 : 60);
+      if (held && asks) { askedAt = now; return; }              // (hidden tab: clicked when it's switched to)
+      const m = middle();
+      if (!m || m === document.body || m === document.documentElement || m.tagName === 'IFRAME') return;
+      if ([...document.querySelectorAll('video')].some(v => !v.paused)) return;      // plays or loads already
+      if (!asks) {
+        if (age < 250 || (document.readyState !== 'complete' && age < 1500) || (now - changedAt < 250 && age < 2500)) return;
+      } else if (now - askedAt < (clickedAt > askedAt ? 5000 : 3000)) return;
+      asks++; askedAt = now;
+      ask();
     };
     look();
   }
+  // Started: two pings (one = "click, please").
+  let startTold = false, startedAt = 0;
+  function tellStarted() {
+    if (startTold) return;
+    startTold = true; startedAt = Date.now();
+    ping('started'); setTimeout(() => ping('started'), 60);
+  }
+  // A click asked for just before the movie started must not pause it again.
+  for (const t of ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend', 'click']) window.addEventListener(t, ev => {
+    if (!ev.isTrusted) return;
+    clickedAt = Date.now();
+    if (startTold && (soft || Date.now() - startedAt < 2500)) { ev.stopImmediatePropagation(); if (ev.cancelable) ev.preventDefault(); }
+  }, { capture: true, passive: false });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchReady, { once: true }); else watchReady();
   if (!TOP && /^https?:$|^about:$/.test(location.protocol)) up('hello');      // (not the browser's "refused" page)
   window.addEventListener('message', ev => {
@@ -634,7 +674,7 @@
     else if (d[MSG] === 'hello' || d[MSG] === 'ready') {
       const f = [...document.querySelectorAll('iframe')].find(x => x.contentWindow === ev.source);
       if (!f) return;
-      if (d[MSG] === 'ready') { readyFrames.add(ev.source); if (f === tab) tabReady = true; return; }
+      if (d[MSG] === 'ready') { if (f === tab && !tabShown) tabReady = true; else if (f === middle()) ask(); return; }
       if (f === tab) tabAlive = true;
       ev.source.postMessage({ [MSG]: 'held', on: held || (f === tab && !tabShown) }, '*');
       if (buttonsOn) ev.source.postMessage({ [MSG]: 'mode', on: true }, '*');
@@ -642,11 +682,10 @@
     }
   });
   // The movie really plays: the remote can be unlocked.
-  let startTold = false;
   document.addEventListener('timeupdate', ev => {
     const v = ev.target;
     if (held || v.paused || !isMovie(v)) return;
-    if (!startTold && v.currentTime > 0) { startTold = true; ping('started'); }
+    if (v.currentTime > 0) tellStarted();
     if (v.duration - v.currentTime <= 120) { if (TOP) warmNext(); else window.top.postMessage({ [MSG]: 'warm' }, '*'); }
   }, true);
 
