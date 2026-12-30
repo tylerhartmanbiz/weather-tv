@@ -402,43 +402,61 @@
     else if (d[MSG] === 'seektop' && TOP) seekHere(d.delta);
   });
   // ---------- preloading behind a copy of the title page ----------
-  // soft = the website is still behind that copy: it may load and start, but silently, and the
-  // movie is paused as soon as it runs. Commands come through window.scrollBy, which the app can
-  // call with two numbers (unlike a key press that doesn't give the website the remote's focus).
-  let soft = false, softMovie = null, began = false, titleCopy = null;
-  const wasMuted = new Map();
-  try { soft = TOP && !!PRE && sessionStorage.getItem('__vtvShown') !== '1'; } catch (x) { soft = TOP && !!PRE; }
-  function quiet(v) { if (!wasMuted.has(v)) { wasMuted.set(v, v.muted); v.muted = true; } }
-  function setSoft(on) {
-    if (on === soft) return;
-    soft = on;
-    if (on) for (const v of document.querySelectorAll('video,audio')) quiet(v);
-    else {
-      for (const [v, m] of wasMuted) v.muted = m;
-      wasMuted.clear();
-      if (softMovie) {                     // resume; again if the site's player stops it once more
-        const v = softMovie, at = v.currentTime;
-        let tries = 0;
-        softMovie = null;
-        const go = () => { if (v.paused) v.play().catch(() => { }); if (++tries < 8 && !(v.currentTime > at + .3)) setTimeout(go, 250); };
-        go();
-      }
-    }
-    for (const f of kids()) try { f.contentWindow.postMessage({ [MSG]: 'soft', on }, '*'); } catch (x) { }
+  // soft = the website is behind that copy: 'hold' = it loads and starts, but silently, and the
+  // movie is paused as soon as it runs; 'go' = Play was pressed: it may run, still silently; '' =
+  // the copy is gone. Rule: SOUND ONLY WITHOUT THE COPY. The copy goes when a video really runs
+  // (any big one, also an ad), and in that same moment the sound comes on.
+  // Commands come through window.scrollBy, which the app can call with two numbers.
+  let soft = '', softMovie = null, began = false, running = false, titleCopy = null, pressed = false;
+  try { if (PRE) soft = TOP && sessionStorage.getItem('__vtvShown') === '1' ? '' : 'hold'; } catch (x) { soft = 'hold'; }
+  // Silent for real: the site may set muted / unmuted as it likes, that's only noted meanwhile.
+  const MP = HTMLMediaElement.prototype, realMuted = Object.getOwnPropertyDescriptor(MP, 'muted'), realPlay = MP.play;
+  const wants = new Map();
+  function quiet(v) { if (!wants.has(v)) wants.set(v, realMuted.get.call(v)); realMuted.set.call(v, true); }
+  if (soft) {
+    Object.defineProperty(MP, 'muted', { configurable: true, enumerable: true,
+      get() { return soft && wants.has(this) ? wants.get(this) : realMuted.get.call(this); },
+      set(on) { if (soft) { quiet(this); wants.set(this, !!on); } else realMuted.set.call(this, on); } });
+    MP.play = function () { if (soft) quiet(this); return realPlay.apply(this, arguments); };
   }
-  document.addEventListener('play', ev => { if (soft && ev.target.pause) { quiet(ev.target); if (ev.target === softMovie) ev.target.pause(); } }, true);
-  document.addEventListener('timeupdate', ev => {
+  const bigVideo = v => v.tagName === 'VIDEO' && area(v.getBoundingClientRect()) > innerWidth * innerHeight * .25;
+  // The movie (long), or a big stream without a known length. (Not a short ad: that may run out, silently.)
+  const mainVideo = v => isMovie(v) || (bigVideo(v) && !isFinite(v.duration) && v.readyState >= 2);
+  function setSoft(to) {
+    if (to === soft) return;
+    soft = to;
+    if (!to) { for (const [v, m] of wants) realMuted.set.call(v, m); wants.clear(); }
+    else for (const v of document.querySelectorAll('video,audio')) quiet(v);
+    if (to !== 'hold' && softMovie) {      // resume; again if the site's player stops it once more
+      const v = softMovie, at = v.currentTime;
+      let tries = 0;
+      softMovie = null;
+      const go = () => { if (v.paused) v.play().catch(() => { }); if (++tries < 8 && !(v.currentTime > at + .3)) setTimeout(go, 250); };
+      go();
+    }
+    for (const f of kids()) try { f.contentWindow.postMessage({ [MSG]: 'soft', to }, '*'); } catch (x) { }
+  }
+  document.addEventListener('play', ev => {
     const v = ev.target;
-    if (!isMovie(v) || v.paused || !(v.currentTime > 0) || held) return;
-    if (soft) { softMovie = v; v.pause(); tellStarted(); }
-    if (!began) { began = true; if (!TOP) window.top.postMessage({ [MSG]: 'began' }, '*'); }
+    if (!soft || !v.pause) return;
+    quiet(v);
+    if (soft === 'hold' && v === softMovie) v.pause();
+  }, true);
+  const tellTop = what => { if (TOP) heard(what); else window.top.postMessage({ [MSG]: what }, '*'); };
+  function heard(what) { if (what === 'began') began = true; else if (what === 'running') running = true; }
+  for (const t of ['timeupdate', 'playing']) document.addEventListener(t, ev => {
+    const v = ev.target;
+    if (!soft || held || v.paused || !(v.currentTime > 0)) return;
+    if (soft === 'hold' && mainVideo(v)) { softMovie = v; v.pause(); tellStarted(); tellTop('began'); }
+    else if (soft === 'go' && (isMovie(v) || bigVideo(v))) tellTop('running');
   }, true);
   if (TOP && soft) {
+    let root = null;
     const draw = () => {
       if (titleCopy || !document.documentElement) return;
       titleCopy = document.createElement('div');
       titleCopy.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#000;pointer-events:none;margin:0;padding:0;display:block';
-      const root = titleCopy.attachShadow({ mode: 'closed' });
+      root = titleCopy.attachShadow({ mode: 'closed' });
       const css = '*{pointer-events:none!important}' + PRE.css;
       try { const sh = new CSSStyleSheet(); sh.replaceSync(css); root.adoptedStyleSheets = [sh]; } catch (x) { const st = document.createElement('style'); st.textContent = css; root.append(st); }
       const d = document.createElement('div');
@@ -451,7 +469,7 @@
       const mine = titleCopy, tick = () => {
         if (titleCopy !== mine) return;
         if (!mine.isConnected) document.documentElement.appendChild(mine);
-        const say = (st && st.textContent !== sig.textContent ? '   ·   ' : '') + (began ? '● Ready' : pressed ? 'Starting…' : 'Getting ready…');
+        const say = (st && st.textContent !== sig.textContent ? '   ·   ' : '') + (pressed ? 'Starting…' : began ? '● Ready' : 'Getting ready…');
         if (sig.textContent !== say) sig.textContent = say;
         setTimeout(tick, 100);
       };
@@ -460,19 +478,35 @@
     };
     draw();
     if (!titleCopy) { const o = new MutationObserver(() => { draw(); if (titleCopy) o.disconnect(); }); o.observe(document, { childList: true }); }
+    // You move around the title page: the copy follows (100000 + n = the n-th button has the focus,
+    // 200000 + x = its row is scrolled to x, 300000 + y = the page is scrolled to y).
+    copyMove = n => {
+      if (!root) return;
+      const all = [...root.querySelectorAll('[tabindex]')], now = root.querySelector('.isfocus');
+      if (n < 200000) {
+        const e = all[n - 100000];
+        if (!e) return;
+        if (now) now.classList.remove('isfocus');
+        e.classList.add('isfocus');
+        const info = root.getElementById('epinfo'), text = PRE.info && PRE.info[n - 100000];
+        if (info && text) info.textContent = text;
+      } else if (n < 300000) { const row = now && now.closest('.drow'); if (row) row.scrollLeft = n - 200000; }
+      else root.getElementById('detail').scrollTop = n - 300000;
+    };
   }
-  let pressed = false;
+  var copyMove;
   function reveal() {                      // Play was pressed: the website, playing, instead of the copy
-    try { sessionStorage.setItem('__vtvShown', '1'); } catch (x) { }
-    const again = pressed;
+    if (pressed) return;
     pressed = true;
-    setSoft(false);
-    if (again) return;
+    try { sessionStorage.setItem('__vtvShown', '1'); } catch (x) { }
+    setSoft('go');
     const t0 = Date.now();
-    const look = () => {                   // not started yet: the title page stays until it does
-      if (!began && Date.now() - t0 < 12000) return setTimeout(look, 40);
+    const look = () => {                   // the title page stays until a video runs (at most 10 s)
+      if (!running && Date.now() - t0 < 10000) return setTimeout(look, 30);
       if (titleCopy) titleCopy.remove();
       titleCopy = null;
+      setSoft('');
+      if (running) tellStarted();
     };
     look();
   }
@@ -482,11 +516,22 @@
       if (x !== 7654321) return scroll.apply(this, arguments);
       if (y === 1) reveal();
       else if (y === 2) setTimeout(() => ping('bye'), 60);     // makes the app notice at once that it was closed
+      else if (y >= 100000 && copyMove && !pressed) copyMove(y);
     };
-    window.addEventListener('message', ev => { if (ev.data && typeof ev.data === 'object' && ev.data[MSG] === 'began') began = true; });
-  } else window.addEventListener('message', ev => {
-    if (ev.source === window.parent && ev.data && typeof ev.data === 'object' && ev.data[MSG] === 'soft') setSoft(!!ev.data.on);
-  });
+    window.addEventListener('message', ev => {
+      const d = ev.data;
+      if (!d || typeof d !== 'object') return;
+      heard(d[MSG]);
+      if (d[MSG] === 'soft?' && ev.source) ev.source.postMessage({ [MSG]: 'soft', to: soft }, '*');
+    });
+  } else {
+    // Every frame starts silent and asks the top page (again and again: a message may get lost).
+    window.addEventListener('message', ev => {
+      if ((ev.source === window.parent || ev.source === window.top) && ev.data && typeof ev.data === 'object' && ev.data[MSG] === 'soft') setSoft(ev.data.to || '');
+    });
+    const again = () => { if (soft) { window.top.postMessage({ [MSG]: 'soft?' }, '*'); setTimeout(again, 400); } };
+    again();
+  }
 
   // ---------- the button-mode banner (light, short) ----------
   let bannerEl = null, bannerTimer = null;
@@ -661,7 +706,7 @@
   for (const t of ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend', 'click']) window.addEventListener(t, ev => {
     if (!ev.isTrusted) return;
     clickedAt = Date.now();
-    if (startTold && (soft || Date.now() - startedAt < 2500)) { ev.stopImmediatePropagation(); if (ev.cancelable) ev.preventDefault(); }
+    if (startTold && (soft === 'hold' || Date.now() - startedAt < 2500)) { ev.stopImmediatePropagation(); if (ev.cancelable) ev.preventDefault(); }
   }, { capture: true, passive: false });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchReady, { once: true }); else watchReady();
   if (!TOP && /^https?:$|^about:$/.test(location.protocol)) up('hello');      // (not the browser's "refused" page)
@@ -678,7 +723,6 @@
       if (f === tab) tabAlive = true;
       ev.source.postMessage({ [MSG]: 'held', on: held || (f === tab && !tabShown) }, '*');
       if (buttonsOn) ev.source.postMessage({ [MSG]: 'mode', on: true }, '*');
-      if (soft) ev.source.postMessage({ [MSG]: 'soft', on: true }, '*');
     }
   });
   // The movie really plays: the remote can be unlocked.

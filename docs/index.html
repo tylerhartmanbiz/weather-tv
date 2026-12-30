@@ -130,6 +130,7 @@
   .ep .ed { font-size: .72rem; color: #7d8794; }
   #epinfo { font-size: .9rem; color: #c9d0d8; line-height: 1.4; min-height: 2.8em; max-width: 80ch;
             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 1.4rem; }
+  #stamp { position: absolute; top: .5rem; right: 1vw; font-size: .6rem; color: #4d5661; }
   /* below: cast + more like this */
   #dbelow { padding: 1rem 4vw 3rem; position: relative; z-index: 2; }
   .drow { display: flex; gap: .9rem; overflow: hidden; padding: .35rem; margin: 0 -.35rem 1.2rem; }
@@ -169,7 +170,7 @@
   <input id="q" type="search" placeholder="Search movies & TV shows" maxlength="100" autocomplete="off" enterkeyhint="search" inputmode="search">
   <ul id="results"></ul>
   <div id="hint">▼ to pick a result · OK to open · Back to close</div>
-</div><div id="home"></div></div>
+</div><div id="stamp"></div><div id="home"></div></div>
 
 <div id="detail" class="overlay hide">
   <div id="dhero">
@@ -531,6 +532,7 @@ window.siteEvent = ev => {
     return;
   }
   try { if (window.SiteControl) window.SiteControl.onEvent(ev); } catch (e) { }
+  if (ev.type === 'visible') followCopy();              // (you may have moved meanwhile)
 };
 
 const fillUrl = (tmpl, id, s, e) => tmpl.replace('{imdb_id}', id).replace('{season}', s).replace('{episode}', e);
@@ -549,9 +551,9 @@ async function prepareNext(t, season, episode, copy) {
 }
 // ---------- preloading: the website is ready, clicked and paused before you press Play ----------
 // The app can only show the website on top of everything. So while you rest on Play, it's opened
-// with a copy of this very screen drawn over it (site-nav.js), and Play only lifts that copy. Any
-// other key closes it again and works here as always.
-const PRELOAD = { on: true, afterMs: 50, againMs: 1000, maxMs: 9 * 60000 };
+// with a copy of this very screen drawn over it (site-nav.js), and Play only lifts that copy. The
+// other keys work on this page as always, and the copy follows (followCopy).
+const PRELOAD = { on: true, afterMs: 300, againMs: 1200, maxMs: 9 * 60000 };
 let preload = null, preTimer = null, preHold = false, preSeen = '', caught = null, closing = Promise.resolve(), detailDone = '';
 const preKeyOf = (t, s, e) => t.isTv ? `${t.id}:${s}:${e}` : t.id;
 function canPreload() {
@@ -578,6 +580,7 @@ async function startPreload(now) {       // now = Play was pressed already: don'
     if (!alive()) throw 0;
     window.SiteControl.preStart();
     p.opened = true;
+    p.sig = titleSig();
     p.done = new Promise(res => { pendingOpen = res; });
     p.done.then(d => {                     // closed: cancelled, crashed, or the app caught the video itself
       if (preload === p) { preload = null; preHold = true; if (safeVideos(d).length) caught = { key: p.key, d, at: Date.now() }; }
@@ -600,12 +603,27 @@ function cancelPreload() {
 const PRE_KEYS = { left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', ok: 'Enter' };
 window.preKey = k => {
   if (!k.down) return;
+  if (k.key === 'menu') { reloadApp(); return; }     // as everywhere else in the app
   if (k.key === 'back') { if (!k.repeat) { cancelPreload(); window.onTvBack(); } return; }
   if (k.key === 'ok' && k.repeat) return;
   if (!PRE_KEYS[k.key]) return;
-  if (k.key !== 'ok' || document.activeElement !== $('openBtn')) cancelPreload();
+  if (k.key === 'ok' && document.activeElement !== $('openBtn')) cancelPreload();
   (document.activeElement || document).dispatchEvent(new KeyboardEvent('keydown', { key: PRE_KEYS[k.key], bubbles: true, cancelable: true, repeat: k.repeat > 0 }));
+  if (k.key !== 'ok') followCopy();
 };
+// Moving around the title page: the copy on screen shows the same. When the page's contents
+// changed (another season...), the website is closed, so you see the real page.
+const titleStops = () => [...$('detail').querySelectorAll('[tabindex]')];
+const titleSig = () => current ? [current.id, pick.season, titleStops().length].join() : '';
+function followCopy() {
+  if (!preload || !preload.opened) return;
+  if (screen !== 'detail' || titleSig() !== preload.sig) { cancelPreload(); return; }
+  const a = document.activeElement, row = a.closest && a.closest('.drow'), n = titleStops().indexOf(a);
+  if (n < 0) return;
+  window.SiteControl.follow(100000 + n);
+  if (row) window.SiteControl.follow(200000 + Math.round(row.scrollLeft));
+  window.SiteControl.follow(300000 + Math.round($('detail').scrollTop));
+}
 // This screen as it looks now: its styles (sizes no longer depend on the page they're put in), its
 // elements, and the pictures you can see, packed in so they're there at once.
 async function copyScreen(room, waitMs) {        // room = how many characters it may take in all
@@ -619,12 +637,15 @@ async function copyScreen(room, waitMs) {        // room = how many characters i
     if (x === document.activeElement) y.classList.add('isfocus');
     if (x.id && (x.scrollLeft || x.scrollTop)) scroll.push([x.id, x.scrollLeft, x.scrollTop]);
     if (x.tagName !== 'IMG') return;
-    y.removeAttribute('loading'); y.removeAttribute('onerror');
+    y.removeAttribute('onerror');
     const r = x.getBoundingClientRect();
     if (x.complete && x.naturalWidth && r.width && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth) pics.push([x, y, r]);
-    else y.removeAttribute('src');
   });
-  const small = copy.outerHTML;
+  const small = copy.outerHTML, info = {};
+  titleStops().forEach((x, i) => {         // the line about each episode, shown when it has the focus
+    const e = x.episode != null && (pick.episodes || []).find(y => y.episode === x.episode);
+    if (e && i < 60) info[i] = `S${pick.season} E${e.episode}${e.title ? ' · ' + e.title : ''}${e.summary ? ' — ' + e.summary.slice(0, 260) : ''}`;
+  });
   await Promise.race([new Promise(r => setTimeout(r, waitMs)), Promise.all(pics.map(async ([x, y, r]) => {
     try {
       got.push([await createImageBitmap(await (await fetch(x.src)).blob()), x, y, r]);
@@ -638,10 +659,10 @@ async function copyScreen(room, waitMs) {        // room = how many characters i
       c.getContext('2d').drawImage(b, 0, 0, c.width, c.height);
       y.src = c.toDataURL('image/webp', q);
     }
-    const out = { css, html: copy.outerHTML, scroll };
+    const out = { css, html: copy.outerHTML, scroll, info };
     if (JSON.stringify(out).length <= room) return out;
   }
-  return { css, html: small, scroll };
+  return { css, html: small, scroll, info };
 }
 
 async function openStream(t, season, episode) {
@@ -1785,6 +1806,40 @@ document.addEventListener('keydown', e => {
   else { showInfo(); return; }
   e.preventDefault();
 });
+
+// ---------- always the latest version ----------
+// A Fire TV keeps the app (and this page) alive when you leave it with Home, so "restarting" it can
+// bring back days-old code. So: look for a newer version when you come back, while you're away and
+// now and then, and load it when that disturbs nobody. The little stamp on the home screen = version.
+let myVersion = null, newVersion = false, lastKeyAt = Date.now(), awayAt = 0, versionBusy = false;
+document.addEventListener('keydown', () => { lastKeyAt = Date.now(); }, true);
+async function checkVersion() {
+  if (versionBusy) return;
+  versionBusy = true;
+  try {
+    const r = await fetch('index.html?t=' + Date.now(), { method: 'HEAD', cache: 'no-store' });
+    const v = r.ok && (r.headers.get('last-modified') || r.headers.get('etag'));
+    if (v && !myVersion) {
+      myVersion = v;
+      const d = new Date(v);
+      if (!isNaN(d)) $('stamp').textContent = d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    } else if (v && v !== myVersion) newVersion = true;
+  } catch (e) { /* offline: next time */ }
+  versionBusy = false;
+  updateIfIdle();
+}
+function updateIfIdle() {
+  if (!newVersion || opened || pendingOpen && !preload) return;          // (watching something)
+  if (screen !== 'search' && screen !== 'detail') return;
+  const back = awayAt && Date.now() - awayAt < 15000;                    // just came back to the app
+  if (document.hidden || back || (screen === 'search' && !q.value && Date.now() - lastKeyAt > 60000)) reloadApp();
+}
+// (a preloaded website is closed first; the time limit is for when the app never answers)
+const reloadApp = () => Promise.race([cancelPreload(), new Promise(r => setTimeout(r, 1500))]).then(() => location.reload());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) awayAt = Date.now(); else cancelPreload(); checkVersion(); });
+setInterval(checkVersion, 4 * 60000);
+fetch('api/site?op=close', { cache: 'no-store' }).catch(() => {});     // (left open by an earlier load of this page)
+checkVersion();
 
 function closeOverlay() {
   q.blur();

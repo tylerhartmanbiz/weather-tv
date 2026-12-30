@@ -37,7 +37,7 @@
     hideCursorAfterMs: 3000,
     multiPressMs: 400,        // OK presses this close together count as a triple press (switch mode)
     modeHintMs: 3500,         // how long the "button mode" / "cursor mode" note shows
-    startMode: 'cursor',      // 'buttons' or 'cursor': the mode the website opens in
+    startMode: 'buttons',     // 'buttons' or 'cursor': the mode the website opens in
     buttonsAfterMs: 15000,    // ...then button mode when the video plays, at the latest this long after the page appeared
                               //    (null = never; not if you already switched yourself with OK x3)
     backTwiceMs: 2000,        // Back closes the website only when pressed twice within this long
@@ -68,7 +68,9 @@
   // ---------- behaviour ----------
   let autoDone = false;
   let okStartedDrag = false;   // this OK press began the drag (its release keeps holding)
-  let mode = 'cursor';         // 'cursor' | 'buttons'
+  let mode = S.startMode;      // 'cursor' | 'buttons'
+  let entered = false;         // button mode really begun (on this website / episode)
+  let started = false;         // the video plays
 
   // ---------- OK pressed 3 times quickly = switch mode ----------
   // Each press waits that long before it clicks, so a triple press never clicks anything.
@@ -184,7 +186,7 @@
   function closeNow() { if (state.nav) say(2); cmd('close'); }
   function preCancel() { if (pre === 'open') { pre = 'closing'; closeNow(); } }
   function preEnd() { pre = null; revealing = false; dark = false; clearTimeout(darkTimer); }
-  function reveal() {
+  function uncover() {
     pre = null;
     swallow = 'ok';                         // (the OK press that did this isn't for the website)
     setTimeout(() => { if (swallow === 'ok') swallow = null; }, 1500);
@@ -198,14 +200,14 @@
     };
     lift();
     clearTimeout(modeTimer);
-    modeTimer = setTimeout(unlock, 13000);
+    modeTimer = setTimeout(unlock, 10500);
   }
   function onShown() {
     if (pre === 'open') setDark(true);
     shownAt = Date.now();
     holding = false;
     hiddenAt = null;
-    mode = 'cursor';
+    mode = S.startMode; entered = started = false;
     okCount = 0; clearTimeout(pendingOk); pendingOk = null; pendingFns = []; clearTimeout(hintTimer);
     idle();
     autoDone = false; clearTimeout(autoTimer);
@@ -215,8 +217,8 @@
       // page script (site-nav.js). If the script never arrived (e.g. no connection at launch),
       // send it again now; it applies to the next website opened.
       if (s && s.nav && !s.navReady) sendNav(true);
-      if (S.startMode === 'buttons' && s && s.nav && s.navReady) setMode('buttons');
-      else park();                                    // no cursor while the page sets itself up
+      if (!(s && s.nav && s.navReady)) mode = 'cursor';   // (button mode isn't possible then)
+      park();                                         // no cursor while the page sets itself up
     });
     cmd('cursor', { x: 9999, y: 9999 });              // (right away)
     clearTimeout(modeTimer); switchedByHand = false; backAt = 0; modeTimerStarted = false;
@@ -237,8 +239,8 @@
     revealing = false;
     clearTimeout(modeTimer);
     locked = false;                                     // the remote works from now on
-    if (switchedByHand || mode === 'buttons' || !state.open || !(state.nav && state.navReady)) return;
-    if (holding) cmd('up');
+    if (switchedByHand || entered || !state.open || !(state.nav && state.navReady)) return;
+    entered = true;
     setMode('buttons');
   }
   // "checking" from the app: site-nav.js says "ready for the click", then "the video plays" (or the
@@ -250,18 +252,19 @@
       else { const w = waitTab; setTimeout(() => { if (waitTab === w) w.done(false); }, 1500); }
       return;
     }
-    if (!S.quickStart && !pre || !locked) return;
+    if (!S.quickStart && !pre || started) return;
     if (!visibleAt) { readyEarly = true; return; }
     if (pre && preStarted) return;
     if (pinged) {                                        // two in a row: the video plays
       clearTimeout(pinged); pinged = null;
       clearTimeout(autoTimer);
+      started = true;
       if (pre) preStarted = true; else unlock();
       return;
     }
     const first = !tapAt;                                // one: click, please
     if (first) { clearTimeout(autoTimer); autoTimer = setTimeout(autoTap, Math.max(0, 300 - (Date.now() - visibleAt))); }
-    pinged = setTimeout(() => { pinged = null; if (!first && locked && state.open) { tapAt = 0; autoTap(); } }, 1800);
+    pinged = setTimeout(() => { pinged = null; if (!first && !started && state.open) { tapAt = 0; autoTap(); } }, 1800);
   }
   // The next episode is loaded in a hidden tab inside the website (site-nav.js): switch to it and
   // click it. false = not possible (then the website is closed and opened again, as before).
@@ -272,7 +275,7 @@
       const timer = setTimeout(() => waitTab && waitTab.done(false), 6800);
       waitTab = { n: 0, done: ok => {
         clearTimeout(timer); waitTab = null; tabFails = ok ? 0 : tabFails + 1;
-        if (ok) { locked = true; tapAt = 0; startButtonsTimer(); autoTap(); }
+        if (ok) { locked = true; entered = started = false; tapAt = 0; startButtonsTimer(); autoTap(); }
         res(ok);
       } };
       cmd('key', { code: 'tab' });
@@ -282,6 +285,7 @@
     if (!modeTimerStarted) { modeTimerStarted = true; startButtonsTimer(); }
     visibleAt = Date.now();
     setDark(false);
+    if (!pre && !revealing && S.startMode === 'buttons') unlock();     // opened without the copy: button mode at once
     if ((!S.autoClick && !S.autoHold) || autoDone) return;
     autoDone = true;
     clearTimeout(autoTimer);
@@ -290,14 +294,8 @@
   function autoTap() {
       if (!state.open || tapAt) return;
       tapAt = Date.now();
-      if (S.autoClick) {           // one click in the middle, with the cursor (cursor mode for a moment)
-        const was = mode;
-        if (was === 'buttons') { mode = 'cursor'; hiddenAt = null; }
-        if (pre) { cmd('tap', { x: Math.round(state.w / 2), y: Math.round(state.h / 2) }, true); return; }   // unseen
-        cmd('center');
-        cmd('tap', null, true);
-        if (was === 'buttons') setTimeout(() => { if (mode === 'cursor' && state.open) setMode('buttons', true); }, 700);
-        else setTimeout(park, 300);                     // hidden again right after the click
+      if (S.autoClick) {           // one click in the middle
+        cmd('tap', { x: Math.round(state.w / 2), y: Math.round(state.h / 2) }, true);   // (no cursor to be seen)
       }
       if (S.autoHold) setTimeout(() => { cmd('center'); cmd('down', null, true); }, S.autoHoldAfterMs);
   }
@@ -422,7 +420,8 @@
       else if (ev.type === 'checking') onChecking();
       // also: 'loaded' (page finished), 'rejected' (a checked video link wasn't one)
     },
-    prepare, nextTab, closeNow, room: () => 196000 - (navSrc || '').length - 4000, preStart, preCancel, preEnd, reveal,
+    prepare, nextTab, closeNow, room: () => 196000 - (navSrc || '').length - 4000, preStart, preCancel, preEnd, reveal: uncover,
+    follow: n => { if (pre === 'open' && visibleAt) say(n); },
     get pre() { return pre; }, get preStarted() { return preStarted; },
     get mode() { return mode; },
     get locked() { return locked; },

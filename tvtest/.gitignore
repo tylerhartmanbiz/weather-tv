@@ -1,0 +1,13 @@
+*.key
+*.pem
+*.csr
+*.srl
+*.0
+*.p12
+*.mp4
+*.jpg
+ext
+log
+opt.json
+tvapp/
+out/
