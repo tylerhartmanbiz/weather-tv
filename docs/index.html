@@ -1468,8 +1468,7 @@ async function openVideo() {
   const token = ++openToken;
   stopVideo();
   $('ltitle').textContent = t.label;
-  loader('Opening the website: start the video there (◀▲▼▶ move, OK click, Back cancel)…', null);
-  show('loader');
+  screen = 'loader';          // nothing new is drawn: the website covers this screen when it's ready
   let d;
   const season = pick.season, episode = pick.episode;
   for (;;) {
@@ -1482,13 +1481,16 @@ async function openVideo() {
     const timedOut = !safeVideos(d).length && d && /No video was started/.test(d.error || '')
       && Date.now() - since > 14 * 60 * 1000;
     if (!timedOut) break;
-    loader('Reopening the website…', null);
   }
   if (autoNextPending) {                  // the website was closed for the next episode
     autoNextPending = false;
     if (!safeVideos(d).length) return openVideo();
   }
   const list = safeVideos(d);
+  if (!list.length && d && d.error === 'Cancelled.') {   // Back on the website: straight to the title
+    show('detail'); $('openBtn').focus(); return;
+  }
+  show('loader');
   if (!list.length) { loader((d && typeof d.error === 'string' && d.error.slice(0, 200)) || 'No playable video found for this title.', null); return; }
   const item = list[0];
   opened = t;
@@ -1546,7 +1548,7 @@ document.addEventListener('keydown', e => {
       // Keyboard open (you typed since selecting the box): its Next / Search / Go key = open the top
       // result. Keyboard closed: OK is the TV's own and opens the on-screen keyboard (never blocked).
       else if ((k === 'Enter' || k === 'Tab' || k === 'Go' || k === 'Search') && kbOpen && q.value.trim()) { e.preventDefault(); openTop(); }
-      else if (k === 'Escape') closeOverlay();
+      else if (k === 'Escape') searchBack();
       return; // other keys type into the box
     }
     if (li) {
@@ -1612,7 +1614,23 @@ function closeOverlay() {
   q.blur();
   show('player');
   if (video.currentSrc && video.paused) video.play().catch(() => {});
-  if (!video.currentSrc) { msg.style.display = 'flex'; msg.textContent = 'Press ▲ on the remote to search.'; }
+}
+
+// Back on the search / home screen. A typed search goes straight to the home screen; on the home
+// screen it returns to the video if there is one. False = nothing left to go back to.
+function searchBack() {
+  if (q.value.trim()) {
+    clearTimeout(searchTimer); searchToken++;
+    q.value = '';
+    showHome(true);
+    const r = homeRows()[0];
+    if (r) focusRow(r); else q.focus();
+    $('search').scrollTop = 0;
+    return true;
+  }
+  if (!video.currentSrc) return false;
+  closeOverlay();
+  return true;
 }
 
 // Called by the TV app when Back is pressed. Return true = handled, false = exit the app.
@@ -1652,7 +1670,7 @@ window.onTvBack = () => {
     }
     const i = results.findIndex(r => current && r.id === current.id); if (!focusResult(i)) q.focus(); return true;
   }
-  if (screen === 'search') { closeOverlay(); return true; }
+  if (screen === 'search') return searchBack();
   if (opened) { video.pause(); openDetail(opened); return true; }
   return false;
 };
