@@ -455,7 +455,7 @@
     const draw = () => {
       if (titleCopy || !document.documentElement) return;
       titleCopy = document.createElement('div');
-      titleCopy.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#000;pointer-events:none;margin:0;padding:0;display:block';
+      titleCopy.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483647;background:#000;pointer-events:none;margin:0;padding:0;display:block';
       root = titleCopy.attachShadow({ mode: 'closed' });
       const css = '*{pointer-events:none!important}' + PRE.css;
       try { const sh = new CSSStyleSheet(); sh.replaceSync(css); root.adoptedStyleSheets = [sh]; } catch (x) { const st = document.createElement('style'); st.textContent = css; root.append(st); }
@@ -681,7 +681,7 @@
     let asks = 0, askedAt = 0;
     const look = () => {
       const now = Date.now(), age = now - t0;
-      if (startTold || asks >= 5 || age > 90000) return;
+      if (startTold || asks >= 14 || age > 90000) return;
       setTimeout(look, asks ? 200 : 60);
       if (held && asks) { askedAt = now; return; }              // (hidden tab: clicked when it's switched to)
       const m = middle();
@@ -689,7 +689,7 @@
       if ([...document.querySelectorAll('video')].some(v => !v.paused)) return;      // plays or loads already
       if (!asks) {
         if (age < 250 || (document.readyState !== 'complete' && age < 1500) || (now - changedAt < 250 && age < 2500)) return;
-      } else if (now - askedAt < (clickedAt > askedAt ? 5000 : 3000)) return;
+      } else if (now - askedAt < (clickedAt > askedAt ? 2400 : 3000)) return;
       asks++; askedAt = now;
       ask();
     };
@@ -706,7 +706,8 @@
   for (const t of ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend', 'click']) window.addEventListener(t, ev => {
     if (!ev.isTrusted) return;
     clickedAt = Date.now();
-    if (startTold && (soft === 'hold' || Date.now() - startedAt < 2500)) { ev.stopImmediatePropagation(); if (ev.cancelable) ev.preventDefault(); }
+    const runs = soft === 'hold' && [...document.querySelectorAll('video')].some(v => !v.paused);   // loading: a click would stop it
+    if (runs || startTold && (soft === 'hold' || Date.now() - startedAt < 2500)) { ev.stopImmediatePropagation(); if (ev.cancelable) ev.preventDefault(); }
   }, { capture: true, passive: false });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchReady, { once: true }); else watchReady();
   if (!TOP && /^https?:$|^about:$/.test(location.protocol)) up('hello');      // (not the browser's "refused" page)

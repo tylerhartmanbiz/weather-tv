@@ -217,6 +217,7 @@
       // page script (site-nav.js). If the script never arrived (e.g. no connection at launch),
       // send it again now; it applies to the next website opened.
       if (s && s.nav && !s.navReady) sendNav(true);
+      if (s && s.navFrames === false && pre === 'open' && window.noPreload) window.noPreload();
       if (!(s && s.nav && s.navReady)) mode = 'cursor';   // (button mode isn't possible then)
       park();                                         // no cursor while the page sets itself up
     });
@@ -264,7 +265,9 @@
     }
     const first = !tapAt;                                // one: click, please
     if (first) { clearTimeout(autoTimer); autoTimer = setTimeout(autoTap, Math.max(0, 300 - (Date.now() - visibleAt))); }
-    pinged = setTimeout(() => { pinged = null; if (!first && !started && state.open) { tapAt = 0; autoTap(); } }, 1800);
+    // (site-nav.js drops clicks once the video runs, so one click too many does no harm)
+    if (!first) setTimeout(() => { if (!started && state.open) { tapAt = 0; autoTap(); } }, 800);
+    pinged = setTimeout(() => { pinged = null; }, 1700);
   }
   // The next episode is loaded in a hidden tab inside the website (site-nav.js): switch to it and
   // click it. false = not possible (then the website is closed and opened again, as before).

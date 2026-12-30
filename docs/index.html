@@ -553,7 +553,11 @@ async function prepareNext(t, season, episode, copy) {
 // The app can only show the website on top of everything. So while you rest on Play, it's opened
 // with a copy of this very screen drawn over it (site-nav.js), and Play only lifts that copy. The
 // other keys work on this page as always, and the copy follows (followCopy).
-const PRELOAD = { on: true, afterMs: 300, againMs: 1200, maxMs: 9 * 60000 };
+// Only where the app can put its script into the player's frame too (otherwise nothing could keep
+// the video silent and paused behind the copy): not with an old web engine.
+const ENGINE = +(/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1] || 0;
+window.noPreload = () => { PRELOAD.on = false; if (preload) cancelPreload(); };
+const PRELOAD = { on: !ENGINE || ENGINE >= 90, afterMs: 300, againMs: 1200, maxMs: 9 * 60000 };
 let preload = null, preTimer = null, preHold = false, preSeen = '', caught = null, closing = Promise.resolve(), detailDone = '';
 const preKeyOf = (t, s, e) => t.isTv ? `${t.id}:${s}:${e}` : t.id;
 function canPreload() {
@@ -629,7 +633,7 @@ function followCopy() {
 async function copyScreen(room, waitMs) {        // room = how many characters it may take in all
   const css = document.querySelector('style').textContent.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(-?[\d.]+)rem\b/g, 'calc($1 * var(--r))')
     .replace(/:focus\b/g, '.isfocus').replace(/\n\s*/g, '\n') +
-    '.appcopy{--r:clamp(14px,1.5vw,28px);font-size:var(--r);position:fixed;inset:0;background:#000;color:#e8ebef;font-family:system-ui,sans-serif;font-weight:400;line-height:normal;text-align:left;letter-spacing:normal;overflow:hidden}';
+    '.appcopy{--r:clamp(14px,1.5vw,28px);font-size:var(--r);position:fixed;top:0;left:0;right:0;bottom:0;background:#000;color:#e8ebef;font-family:system-ui,sans-serif;font-weight:400;line-height:normal;text-align:left;letter-spacing:normal;overflow:hidden}';
   const src = $('detail'), all = [src, ...src.querySelectorAll('*')], copy = src.cloneNode(true), twin = [copy, ...copy.querySelectorAll('*')];
   const scroll = [], pics = [], got = [];
   all.forEach((x, i) => {
