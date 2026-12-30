@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- No frames, no forms, no plugins, https only. The TV app additionally only lets this page,
      the player library, poster images, and the stream hosts it checked itself connect. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src 'self' https:; media-src https: blob:; img-src https:; worker-src blob:; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src 'self' https:; media-src https: blob:; img-src https:; worker-src blob:; frame-src 'self'; object-src 'none'; form-action 'none'; base-uri 'none'">
 <title>Video TV</title>
 <style>
   html { font-size: clamp(14px, 1.5vw, 28px); }
@@ -1871,7 +1871,7 @@ function startAgain() {
   let up = false;
   const go = () => {
     const w = f.contentWindow;
-    if (up || !w || typeof w.siteEvent !== 'function' || typeof w.onTvBack !== 'function') return;
+    try { if (up || !w || typeof w.siteEvent !== 'function' || typeof w.onTvBack !== 'function') return; } catch (x) { return; }   // (didn't load)
     up = true;
     stopVideo();
     for (const x of [...document.body.children]) if (x !== f) x.style.setProperty('display', 'none', 'important');

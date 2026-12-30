@@ -201,7 +201,7 @@
     // Sent once the page is there (before that it would get lost), and again until the video runs.
     const lift = () => {
       if (!revealing) return;
-      if (visibleAt) { setDark(false); say(1); }
+      if (visibleAt) { if (Date.now() - visibleAt > 250) setDark(false); say(1); }
       setTimeout(lift, visibleAt ? 1000 : 60);
     };
     lift();
@@ -293,7 +293,8 @@
   function onVisible() {         // the website's page just appeared (loaded)
     if (!modeTimerStarted) { modeTimerStarted = true; startButtonsTimer(); }
     visibleAt = Date.now();
-    setDark(false);
+    clearTimeout(darkTimer);
+    if (dark) darkTimer = setTimeout(() => setDark(false), 250);      // (the copy is drawn by then)
     if (!pre && !revealing && S.startMode === 'buttons') unlock();     // opened without the copy: button mode at once
     if ((!S.autoClick && !S.autoHold) || autoDone) return;
     autoDone = true;
