@@ -25,13 +25,15 @@ jobs:
           (yes | "$B/sdkmanager" "platforms;android-30" "build-tools;35.0.0" emulator platform-tools "$I" > /dev/null) & (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null) & wait
           echo no | "$B/avdmanager" create avd -n tv -k "$I" --force > /dev/null
           D=$(find ~ -name tv.avd -maxdepth 5 -type d | head -1); printf 'hw.ramSize=2048\nhw.lcd.width=1280\nhw.lcd.height=720\nhw.lcd.density=213\nhw.keyboard=yes\nhw.dPad=yes\nhw.initialOrientation=landscape\nhw.cpu.ncore=2\n' >> "$D/config.ini"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics -dns-server 127.0.0.1 -memory 2048 -cores 2 > emu.log 2>&1 &
+          export ANDROID_AVD_HOME="$(dirname "$D")"; echo "avd: $D"; ls "$ANDROID_AVD_HOME"
+          RUNNER_TRACKING_ID= nohup "$ANDROID_HOME/emulator/emulator" -avd tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics -dns-server 127.0.0.1 -memory 2048 -cores 2 > emu.log 2>&1 &
       - name: Test internet + app
         run: bash tvtest/prepare.sh
       - name: Wait for the device
         run: |
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          timeout 400 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 2; done'; sleep 8
+          for i in $(seq 1 60); do [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 3; done
+          tail -30 emu.log; adb devices; ls -la /dev/kvm; [ "$(timeout 5 adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; sleep 8
       - name: Use the app
         run: export PATH="$ANDROID_HOME/platform-tools:$PATH"; timeout 700 bash tvtest/run.sh
       - uses: actions/upload-artifact@v4
