@@ -52,11 +52,6 @@
     document.addEventListener('webkitfullscreenchange', leave, true);
     setInterval(leave, 1000);
   })();
-  // The next episodes' addresses, [{k:'1:5', u:'https://...'}], filled in by site-control.js.
-  const NEXT = /*NEXT*/[]/*END*/;
-  // Preloading: a copy of the app's title page {css, html, scroll}, drawn over the website while it
-  // loads, is clicked and waits, paused at the start. null = opened normally.
-  const PRE = /*PRE*/null/*END*/;
   const DIRS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 
   const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,iframe,video[controls],' +
@@ -155,7 +150,7 @@
       }
       const r = e.getBoundingClientRect();
       if (!shown(e, r)) continue;
-      if (e.tagName === 'IFRAME' && (r.width < 40 || r.height < 30 || (e === tab && !tabShown))) continue;
+      if (e.tagName === 'IFRAME' && (r.width < 40 || r.height < 30)) continue;
       if (strict && (!hasContent(e) || !onTop(e, r))) continue;
       list.push({ e, r });
       seen.add(e);
@@ -367,12 +362,12 @@
       showTime(v, delta);
       wake(v);
     }
-    for (const f of kids()) { try { f.contentWindow.postMessage({ [MSG]: 'seek', delta }, '*'); } catch (x) { } }
+    for (const f of document.querySelectorAll('iframe')) { try { f.contentWindow.postMessage({ [MSG]: 'seek', delta }, '*'); } catch (x) { } }
   }
   function playPauseHere() {
     const v = theVideo();
     if (v) { if (v.paused) v.play().catch(() => { }); else v.pause(); showTime(v, 0, v.paused ? '❚❚ ' : '▶ '); }
-    for (const f of kids()) { try { f.contentWindow.postMessage({ [MSG]: 'pp' }, '*'); } catch (x) { } }
+    for (const f of document.querySelectorAll('iframe')) { try { f.contentWindow.postMessage({ [MSG]: 'pp' }, '*'); } catch (x) { } }
   }
   function playPause() { if (TOP) playPauseHere(); else window.top.postMessage({ [MSG]: 'pptop' }, '*'); }
   window.addEventListener('message', ev => {
@@ -401,93 +396,6 @@
     if (d[MSG] === 'seek' && ev.source === window.parent) seekHere(d.delta);
     else if (d[MSG] === 'seektop' && TOP) seekHere(d.delta);
   });
-  // ---------- preloading behind a copy of the title page ----------
-  // soft = the website is still behind that copy: it may load and start, but silently, and the
-  // movie is paused as soon as it runs. Commands come through window.scrollBy, which the app can
-  // call with two numbers (unlike a key press that doesn't give the website the remote's focus).
-  let soft = false, softMovie = null, began = false, titleCopy = null;
-  const wasMuted = new Map();
-  try { soft = TOP && !!PRE && sessionStorage.getItem('__vtvShown') !== '1'; } catch (x) { soft = TOP && !!PRE; }
-  function quiet(v) { if (!wasMuted.has(v)) { wasMuted.set(v, v.muted); v.muted = true; } }
-  function setSoft(on) {
-    if (on === soft) return;
-    soft = on;
-    if (on) for (const v of document.querySelectorAll('video,audio')) quiet(v);
-    else {
-      for (const [v, m] of wasMuted) v.muted = m;
-      wasMuted.clear();
-      if (softMovie) {                     // resume; again if the site's player stops it once more
-        const v = softMovie, at = v.currentTime;
-        let tries = 0;
-        softMovie = null;
-        const go = () => { if (v.paused) v.play().catch(() => { }); if (++tries < 8 && !(v.currentTime > at + .3)) setTimeout(go, 250); };
-        go();
-      }
-    }
-    for (const f of kids()) try { f.contentWindow.postMessage({ [MSG]: 'soft', on }, '*'); } catch (x) { }
-  }
-  document.addEventListener('play', ev => { if (soft && ev.target.pause) { quiet(ev.target); if (ev.target === softMovie) ev.target.pause(); } }, true);
-  document.addEventListener('timeupdate', ev => {
-    const v = ev.target;
-    if (!isMovie(v) || v.paused || !(v.currentTime > 0) || held) return;
-    if (soft) { softMovie = v; v.pause(); tellStarted(); }
-    if (!began) { began = true; if (!TOP) window.top.postMessage({ [MSG]: 'began' }, '*'); }
-  }, true);
-  if (TOP && soft) {
-    const draw = () => {
-      if (titleCopy || !document.documentElement) return;
-      titleCopy = document.createElement('div');
-      titleCopy.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#000;pointer-events:none;margin:0;padding:0;display:block';
-      const root = titleCopy.attachShadow({ mode: 'closed' });
-      const css = '*{pointer-events:none!important}' + PRE.css;
-      try { const sh = new CSSStyleSheet(); sh.replaceSync(css); root.adoptedStyleSheets = [sh]; } catch (x) { const st = document.createElement('style'); st.textContent = css; root.append(st); }
-      const d = document.createElement('div');
-      d.className = 'appcopy'; d.innerHTML = PRE.html;
-      root.append(d);
-      document.documentElement.appendChild(titleCopy);
-      // A small note next to Play: is the video ready? (And back in place if the site removes the copy.)
-      const st = root.getElementById('dstatus'), sig = document.createElement('span');
-      if (st) st.append(sig);
-      const mine = titleCopy, tick = () => {
-        if (titleCopy !== mine) return;
-        if (!mine.isConnected) document.documentElement.appendChild(mine);
-        const say = (st && st.textContent !== sig.textContent ? '   ·   ' : '') + (began ? '● Ready' : pressed ? 'Starting…' : 'Getting ready…');
-        if (sig.textContent !== say) sig.textContent = say;
-        setTimeout(tick, 100);
-      };
-      tick();
-      for (const [id, x, y] of PRE.scroll) { const e = root.getElementById(id); if (e) { e.scrollLeft = x; e.scrollTop = y; } }
-    };
-    draw();
-    if (!titleCopy) { const o = new MutationObserver(() => { draw(); if (titleCopy) o.disconnect(); }); o.observe(document, { childList: true }); }
-  }
-  let pressed = false;
-  function reveal() {                      // Play was pressed: the website, playing, instead of the copy
-    try { sessionStorage.setItem('__vtvShown', '1'); } catch (x) { }
-    const again = pressed;
-    pressed = true;
-    setSoft(false);
-    if (again) return;
-    const t0 = Date.now();
-    const look = () => {                   // not started yet: the title page stays until it does
-      if (!began && Date.now() - t0 < 12000) return setTimeout(look, 40);
-      if (titleCopy) titleCopy.remove();
-      titleCopy = null;
-    };
-    look();
-  }
-  if (TOP) {
-    const scroll = window.scrollBy;
-    window.scrollBy = function (x, y) {
-      if (x !== 7654321) return scroll.apply(this, arguments);
-      if (y === 1) reveal();
-      else if (y === 2) setTimeout(() => ping('bye'), 60);     // makes the app notice at once that it was closed
-    };
-    window.addEventListener('message', ev => { if (ev.data && typeof ev.data === 'object' && ev.data[MSG] === 'began') began = true; });
-  } else window.addEventListener('message', ev => {
-    if (ev.source === window.parent && ev.data && typeof ev.data === 'object' && ev.data[MSG] === 'soft') setSoft(!!ev.data.on);
-  });
-
   // ---------- the button-mode banner (light, short) ----------
   let bannerEl = null, bannerTimer = null;
   function showBanner(text, ms) {
@@ -515,7 +423,6 @@
   // As soon as the page loads (once per visit): "Please wait…" for 3 s, then the info.
   if (TOP) {
     const first = () => {
-      if (soft) return;                         // (preloading: nobody is looking at the website yet)
       try { if (sessionStorage.getItem('__vtvHello')) return; sessionStorage.setItem('__vtvHello', '1'); } catch (x) { }
       showBanner('Please wait…', 3000);
       setTimeout(() => { showBanner(); skipNextInfo = true; }, 3000);
@@ -533,7 +440,7 @@
   }
   function broadcastMode(on) {
     buttonsOn = !!on;
-    for (const f of kids()) { try { f.contentWindow.postMessage({ [MSG]: 'mode', on: !!on }, '*'); } catch (x) { } }
+    for (const f of document.querySelectorAll('iframe')) { try { f.contentWindow.postMessage({ [MSG]: 'mode', on: !!on }, '*'); } catch (x) { } }
   }
   window.addEventListener('message', ev => {
     const d = ev.data;
@@ -572,121 +479,6 @@
     let tries = 0;
     const look = () => { if (timelineHere()) goToTimeline(); else if (tries++ < 20) setTimeout(look, 80); };
     setTimeout(look, 30);
-  }, true);
-
-  // ---------- quick start + the next episode in a second, hidden tab ----------
-  // One request for a .m3u8 that doesn't exist = one "checking" event in the app's page (see tell()).
-  function ping(name) { try { (new Image()).src = 'https://tylerhartmanbiz.github.io/weather-tv/signal/' + name + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7) + '.m3u8'; } catch (x) { } }
-  const up = m => window.parent.postMessage({ [MSG]: m }, '*');
-  // tab = a full-size frame with the next episode's page: invisible, silent and paused until it's
-  // switched to. kids() = every frame except that one while it's still hidden.
-  let tab = null, tabShown = false, tabReady = false, tabAlive = false, tabAt = 0, nextAt = 0, held = false;
-  function kids() { return [...document.querySelectorAll('iframe')].filter(f => f !== tab || tabShown); }
-  function setHeld(on) {
-    held = on;
-    if (on) for (const v of document.querySelectorAll('video,audio')) v.pause();
-    for (const f of kids()) try { f.contentWindow.postMessage({ [MSG]: 'held', on }, '*'); } catch (x) { }
-  }
-  document.addEventListener('play', ev => { if (held && ev.target.pause) ev.target.pause(); }, true);
-  let oldTab = null;
-  function warmNext() {                     // load the next episode in the hidden tab
-    if (!TOP || (tab && !tabShown) || !NEXT[nextAt]) return;
-    oldTab = tab;
-    tabShown = tabReady = tabAlive = false; tabAt = Date.now();
-    tab = document.createElement('iframe');
-    tab.id = '__vtvTab';
-    tab.setAttribute('allow', 'autoplay; encrypted-media; fullscreen');
-    tab.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;margin:0;background:#000;z-index:2147483000;opacity:0;pointer-events:none';
-    tab.src = NEXT[nextAt].u;
-    document.documentElement.appendChild(tab);
-  }
-  let switching = false;
-  function switchToNext() {                 // show it instead of the current episode
-    if (!TOP || switching) return;
-    warmNext();
-    if (!tab || tabShown) return;           // no next one known: no answer, the app reopens the website
-    switching = true;
-    const t0 = Date.now();
-    const look = () => {
-      // Loading: wait up to 6 s. No sign of life 2 s after it was opened = the site refuses it.
-      if (!tabReady && (tabAlive ? Date.now() - t0 < 6000 : Date.now() - tabAt < 2000)) return setTimeout(look, 50);
-      switching = false;
-      if (!tabReady) { tab.remove(); tab = oldTab; tabShown = !!tab; oldTab = null; ping('failed'); return; }   // (one ping = no)
-      for (const v of document.querySelectorAll('video,audio')) v.pause();
-      if (oldTab) oldTab.remove(); else if (document.body) document.body.replaceChildren();
-      oldTab = null; tabShown = true; nextAt++;
-      tab.style.opacity = '1'; tab.style.pointerEvents = 'auto';
-      current = null;
-      setHeld(false);
-      broadcastMode(buttonsOn);
-      try { tab.focus(); } catch (x) { }
-      ping('switched'); setTimeout(() => ping('switched'), 60);
-    };
-    look();
-  }
-  // Is the middle of the page ready for the click? The innermost frame in the middle decides and
-  // asks for it (one ping). It asks again when the click never arrived, or did nothing: slow
-  // players appear late, and some sites swallow the first click.
-  let changedAt = Date.now(), clickedAt = 0;
-  new MutationObserver(() => { changedAt = Date.now(); }).observe(document, { childList: true, subtree: true });
-  const middle = () => document.elementFromPoint(innerWidth / 2, innerHeight / 2);
-  const ask = () => { if (TOP) ping('ready'); else up('ready'); };
-  function watchReady() {
-    const t0 = Date.now();
-    let asks = 0, askedAt = 0;
-    const look = () => {
-      const now = Date.now(), age = now - t0;
-      if (startTold || asks >= 5 || age > 90000) return;
-      setTimeout(look, asks ? 200 : 60);
-      if (held && asks) { askedAt = now; return; }              // (hidden tab: clicked when it's switched to)
-      const m = middle();
-      if (!m || m === document.body || m === document.documentElement || m.tagName === 'IFRAME') return;
-      if ([...document.querySelectorAll('video')].some(v => !v.paused)) return;      // plays or loads already
-      if (!asks) {
-        if (age < 250 || (document.readyState !== 'complete' && age < 1500) || (now - changedAt < 250 && age < 2500)) return;
-      } else if (now - askedAt < (clickedAt > askedAt ? 5000 : 3000)) return;
-      asks++; askedAt = now;
-      ask();
-    };
-    look();
-  }
-  // Started: two pings (one = "click, please").
-  let startTold = false, startedAt = 0;
-  function tellStarted() {
-    if (startTold) return;
-    startTold = true; startedAt = Date.now();
-    ping('started'); setTimeout(() => ping('started'), 60);
-  }
-  // A click asked for just before the movie started must not pause it again.
-  for (const t of ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend', 'click']) window.addEventListener(t, ev => {
-    if (!ev.isTrusted) return;
-    clickedAt = Date.now();
-    if (startTold && (soft || Date.now() - startedAt < 2500)) { ev.stopImmediatePropagation(); if (ev.cancelable) ev.preventDefault(); }
-  }, { capture: true, passive: false });
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchReady, { once: true }); else watchReady();
-  if (!TOP && /^https?:$|^about:$/.test(location.protocol)) up('hello');      // (not the browser's "refused" page)
-  window.addEventListener('message', ev => {
-    const d = ev.data;
-    if (!d || typeof d !== 'object' || !d[MSG]) return;
-    if (d[MSG] === 'held' && ev.source === window.parent && !TOP) setHeld(!!d.on);
-    else if (TOP && d[MSG] === 'warm') warmNext();
-    else if (TOP && d[MSG] === 'next') switchToNext();
-    else if (d[MSG] === 'hello' || d[MSG] === 'ready') {
-      const f = [...document.querySelectorAll('iframe')].find(x => x.contentWindow === ev.source);
-      if (!f) return;
-      if (d[MSG] === 'ready') { if (f === tab && !tabShown) tabReady = true; else if (f === middle()) ask(); return; }
-      if (f === tab) tabAlive = true;
-      ev.source.postMessage({ [MSG]: 'held', on: held || (f === tab && !tabShown) }, '*');
-      if (buttonsOn) ev.source.postMessage({ [MSG]: 'mode', on: true }, '*');
-      if (soft) ev.source.postMessage({ [MSG]: 'soft', on: true }, '*');
-    }
-  });
-  // The movie really plays: the remote can be unlocked.
-  document.addEventListener('timeupdate', ev => {
-    const v = ev.target;
-    if (held || v.paused || !isMovie(v)) return;
-    if (v.currentTime > 0) tellStarted();
-    if (v.duration - v.currentTime <= 120) { if (TOP) warmNext(); else window.top.postMessage({ [MSG]: 'warm' }, '*'); }
   }, true);
 
   // ---------- tell the app when the episode is ending (for autoplay of the next one) ----------
@@ -772,10 +564,6 @@
       ev.stopImmediatePropagation();
       setButtons(true);
       if (TOP) infoBanner(); else window.top.postMessage({ [MSG]: 'banner' }, '*');
-    } else if (ev.key === 'Tab') {                // site-control.js: Tab = the next episode's tab, Shift+Tab = load it
-      ev.preventDefault();
-      ev.stopImmediatePropagation();
-      if (!TOP) window.top.postMessage({ [MSG]: ev.shiftKey ? 'warm' : 'next' }, '*'); else if (ev.shiftKey) warmNext(); else switchToNext();
     } else if (ev.key === 'Home') {               // site-control.js: back to cursor mode
       ev.preventDefault();
       ev.stopImmediatePropagation();
@@ -863,7 +651,7 @@
   // top of the video or on top of the page is hidden as soon as it shows, and kept hidden.
   // Kept: the player itself (anything that holds the video or a player-sized frame / canvas),
   // the player's own controls, and normal page layout (something that isn't on top of anything).
-  function isOurs(e) { return e.id === '__vtvRing' || e.id === '__vtvBanner' || e.id === '__vtvTime' || e === tab || (titleCopy && e === titleCopy); }
+  function isOurs(e) { return e.id === '__vtvRing' || e.id === '__vtvBanner' || e.id === '__vtvTime'; }
   function area(r) { return Math.max(0, r.width) * Math.max(0, r.height); }
   function coverage(r, m) {   // how much of rect m is covered by rect r (0..1)
     const w = Math.min(r.right, m.right) - Math.max(r.left, m.left), h = Math.min(r.bottom, m.bottom) - Math.max(r.top, m.top);
@@ -1057,7 +845,7 @@
     }
     if (document.fullscreenElement) return;
     const sa = innerWidth * innerHeight, scr = screenRect();
-    const players = [...document.querySelectorAll('video,iframe,embed,object,canvas')].filter(m => m !== tab || tabShown).filter(isPlayer)
+    const players = [...document.querySelectorAll('video,iframe,embed,object,canvas')].filter(isPlayer)
       .map(m => ({ m, r: m.getBoundingClientRect(), box: playerBox(m) }));
 
     // 1) Whatever is on top of the video: check a few spots on it.
@@ -1132,14 +920,14 @@
         if (hidden.has(o)) { zapped.add(o); n++; }        // (captions stay)
       }
     }
-    for (const f of kids()) { try { f.contentWindow.postMessage({ [MSG]: 'zap' }, '*'); } catch (x) { } }
+    for (const f of document.querySelectorAll('iframe')) { try { f.contentWindow.postMessage({ [MSG]: 'zap' }, '*'); } catch (x) { } }
     return n;
   }
   function unzap() { for (const e of zapped) if (hidden.has(e)) unhide(e, 'Menu: put back'); zapped.clear(); }
   function menuKey() {             // remove what's on top; if there's nothing left, put it all back
     if (zap() || !zapped.size) return;
     unzap();
-    for (const f of kids()) { try { f.contentWindow.postMessage({ [MSG]: 'unzap' }, '*'); } catch (x) { } }
+    for (const f of document.querySelectorAll('iframe')) { try { f.contentWindow.postMessage({ [MSG]: 'unzap' }, '*'); } catch (x) { } }
   }
   window.addEventListener('message', ev => {
     if (!ev.data || typeof ev.data !== 'object' || ev.source !== window.parent) return;
