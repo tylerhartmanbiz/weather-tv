@@ -376,14 +376,18 @@
     if (d[MSG] === 'pp' && ev.source === window.parent) playPauseHere();
     else if (d[MSG] === 'pptop' && TOP) playPauseHere();
   });
-  // One press = 10 s. Held = 10 s about 4 times a second, always the same pace (5 s of holding is
-  // a bit over 3 minutes): the remote repeats a held key far faster than that, the rest is dropped.
-  let lastSeek = 0;
+  // One press = 10 s. Held = a jump about 4 times a second (the remote repeats a held key far
+  // faster than that, the rest is dropped): 10 s each for the first 3 s, then smoothly growing to
+  // 30 s each after 10 s of holding, and no faster. (index.html has the same curve.)
+  const holdStep = ms => Math.round(10 + 20 * Math.min(1, Math.max(0, (ms - 3000) / 7000)));
+  let lastSeek = 0, lastSeekKey = 0, holdFrom = 0, holdDir = 0;
   function seek(dir) {
     const now = Date.now();
+    if (now - lastSeekKey > 350 || dir !== holdDir) { holdFrom = now; holdDir = dir; }   // a new press
+    lastSeekKey = now;
     if (now - lastSeek < 230) return;
     lastSeek = now;
-    const delta = dir < 0 ? -10 : 10;
+    const delta = dir * holdStep(now - holdFrom);
     if (TOP) seekHere(delta); else window.top.postMessage({ [MSG]: 'seektop', delta }, '*');
   }
   window.addEventListener('message', ev => {
