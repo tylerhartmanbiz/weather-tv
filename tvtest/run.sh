@@ -10,8 +10,9 @@ N=10; shot() { N=$((N+1)); adb exec-out screencap -p > out/$N-$1.png; say "  pic
 film() { adb shell "screenrecord --time-limit $2 --size 640x360 /data/local/tmp/$1.mp4" & FILM=$1; sleep 1.2; }
 filmed() { wait $!; adb pull /data/local/tmp/$FILM.mp4 out/ > /dev/null; }
 opt '{}'; : > log
-sudo node dns.js > /dev/null 2>&1 & node srv.js & sleep 1
+sudo "$(which node)" dns.js & node srv.js & sleep 1
 adb root; sleep 3; adb wait-for-device; adb push *.0 device.sh /data/local/tmp/ > /dev/null; adb shell sh /data/local/tmp/device.sh | tee out/device.txt
+grep -q "^PING" out/device.txt || { say "NO NETWORK ON THE DEVICE"; exit 1; }
 adb install -r -g tvapp/app/build/weather-tv.apk; adb logcat -c; adb logcat > out/logcat.txt &
 say "start"; adb shell am start -n app.weathertv/.MainActivity; sleep 12; shot home
 source ./steps.sh
