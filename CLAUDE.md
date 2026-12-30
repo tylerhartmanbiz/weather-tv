@@ -31,9 +31,19 @@ never create files under docs/signal/.
   back: restore `docs/index.html`, `docs/site-control.js`, `docs/site-nav.js` from it, push to main.
   (Softer: `quickStart: false` in `docs/site-control.js` brings back only the old waiting times.)
 
+- `d3e62ad` (Dec 30 2026): quick start + next-episode tab, before preloading behind a copy of the
+  title page. (Softer: `PRELOAD.on = false` in `docs/index.html` turns only the preloading off.)
+
+## Preloading before Play
+The app always draws the website opaque and on top. So while Play has the focus on a title page,
+`docs/index.html` opens the website with a copy of the title page (copyScreen) that site-nav.js draws
+over it (PRE); underneath it's muted, clicked and paused at the start. Play lifts the copy (reveal,
+sent as `op=scroll` dx=7654321). Keys go to the title page meanwhile (preKey); any key that leaves
+Play closes the website. navscript may be 200000 characters in all: copyScreen shrinks its pictures.
+Until the website answers, its view is empty (white), so site-control.js covers it with the hint box.
+
 ## Quick start and the next-episode tab
-The app always draws the website opaque and on top, so it can't be preloaded behind the title page.
-Instead site-nav.js sends one `.m3u8` ping when the player is ready for the middle click and one
+site-nav.js sends one `.m3u8` ping when the player is ready for the middle click and one
 when the movie plays (site-control.js clicks / unlocks then; the fixed times are the fallback).
 The next episode is loaded by site-nav.js in a hidden, paused frame inside the website (2 min
 before the end, or on the first Menu press) and switched to with the Tab key; two pings = switched,

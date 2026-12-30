@@ -54,6 +54,9 @@
   })();
   // The next episodes' addresses, [{k:'1:5', u:'https://...'}], filled in by site-control.js.
   const NEXT = /*NEXT*/[]/*END*/;
+  // Preloading: a copy of the app's title page {css, html, scroll}, drawn over the website while it
+  // loads, is clicked and waits, paused at the start. null = opened normally.
+  const PRE = /*PRE*/null/*END*/;
   const DIRS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 
   const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,iframe,video[controls],' +
@@ -398,6 +401,72 @@
     if (d[MSG] === 'seek' && ev.source === window.parent) seekHere(d.delta);
     else if (d[MSG] === 'seektop' && TOP) seekHere(d.delta);
   });
+  // ---------- preloading behind a copy of the title page ----------
+  // soft = the website is still behind that copy: it may load and start, but silently, and the
+  // movie is paused as soon as it runs. Commands come through window.scrollBy, which the app can
+  // call with two numbers (unlike a key press that doesn't give the website the remote's focus).
+  let soft = false, softMovie = null, began = false, titleCopy = null;
+  const wasMuted = new Map();
+  try { soft = TOP && !!PRE && sessionStorage.getItem('__vtvShown') !== '1'; } catch (x) { soft = TOP && !!PRE; }
+  function quiet(v) { if (!wasMuted.has(v)) { wasMuted.set(v, v.muted); v.muted = true; } }
+  function setSoft(on) {
+    if (on === soft) return;
+    soft = on;
+    if (on) for (const v of document.querySelectorAll('video,audio')) quiet(v);
+    else {
+      for (const [v, m] of wasMuted) v.muted = m;
+      wasMuted.clear();
+      if (softMovie) { const v = softMovie; softMovie = null; v.play().catch(() => { }); }
+    }
+    for (const f of kids()) try { f.contentWindow.postMessage({ [MSG]: 'soft', on }, '*'); } catch (x) { }
+  }
+  document.addEventListener('play', ev => { if (soft && ev.target.pause) { quiet(ev.target); if (ev.target === softMovie) ev.target.pause(); } }, true);
+  document.addEventListener('timeupdate', ev => {
+    const v = ev.target;
+    if (!isMovie(v) || v.paused || !(v.currentTime > 0) || held) return;
+    if (soft) { softMovie = v; v.pause(); if (!startTold) { startTold = true; ping('started'); } }
+    if (!began) { began = true; if (!TOP) window.top.postMessage({ [MSG]: 'began' }, '*'); }
+  }, true);
+  if (TOP && soft) {
+    const draw = () => {
+      if (titleCopy || !document.documentElement) return;
+      titleCopy = document.createElement('div');
+      titleCopy.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#000;pointer-events:none;margin:0;padding:0;display:block';
+      const root = titleCopy.attachShadow({ mode: 'closed' });
+      const css = '*{pointer-events:none!important}' + PRE.css;
+      try { const sh = new CSSStyleSheet(); sh.replaceSync(css); root.adoptedStyleSheets = [sh]; } catch (x) { const st = document.createElement('style'); st.textContent = css; root.append(st); }
+      const d = document.createElement('div');
+      d.className = 'appcopy'; d.innerHTML = PRE.html;
+      root.append(d);
+      document.documentElement.appendChild(titleCopy);
+      for (const [id, x, y] of PRE.scroll) { const e = root.getElementById(id); if (e) { e.scrollLeft = x; e.scrollTop = y; } }
+    };
+    draw();
+    if (!titleCopy) { const o = new MutationObserver(() => { draw(); if (titleCopy) o.disconnect(); }); o.observe(document, { childList: true }); }
+  }
+  function reveal() {                      // Play was pressed: the website, playing, instead of the copy
+    try { sessionStorage.setItem('__vtvShown', '1'); } catch (x) { }
+    setSoft(false);
+    const t0 = Date.now();
+    const look = () => {                   // not started yet: the title page stays until it does
+      if (!began && Date.now() - t0 < 6000) return setTimeout(look, 40);
+      if (titleCopy) titleCopy.remove();
+      titleCopy = null;
+    };
+    look();
+  }
+  if (TOP) {
+    const scroll = window.scrollBy;
+    window.scrollBy = function (x, y) {
+      if (x !== 7654321) return scroll.apply(this, arguments);
+      if (y === 1) reveal();
+      else if (y === 2) setTimeout(() => ping('bye'), 60);     // makes the app notice at once that it was closed
+    };
+    window.addEventListener('message', ev => { if (ev.data && typeof ev.data === 'object' && ev.data[MSG] === 'began') began = true; });
+  } else window.addEventListener('message', ev => {
+    if (ev.source === window.parent && ev.data && typeof ev.data === 'object' && ev.data[MSG] === 'soft') setSoft(!!ev.data.on);
+  });
+
   // ---------- the button-mode banner (light, short) ----------
   let bannerEl = null, bannerTimer = null;
   function showBanner(text, ms) {
@@ -425,6 +494,7 @@
   // As soon as the page loads (once per visit): "Please wait…" for 3 s, then the info.
   if (TOP) {
     const first = () => {
+      if (soft) return;                         // (preloading: nobody is looking at the website yet)
       try { if (sessionStorage.getItem('__vtvHello')) return; sessionStorage.setItem('__vtvHello', '1'); } catch (x) { }
       showBanner('Please wait…', 3000);
       setTimeout(() => { showBanner(); skipNextInfo = true; }, 3000);
@@ -568,6 +638,7 @@
       if (f === tab) tabAlive = true;
       ev.source.postMessage({ [MSG]: 'held', on: held || (f === tab && !tabShown) }, '*');
       if (buttonsOn) ev.source.postMessage({ [MSG]: 'mode', on: true }, '*');
+      if (soft) ev.source.postMessage({ [MSG]: 'soft', on: true }, '*');
     }
   });
   // The movie really plays: the remote can be unlocked.
@@ -753,7 +824,7 @@
   // top of the video or on top of the page is hidden as soon as it shows, and kept hidden.
   // Kept: the player itself (anything that holds the video or a player-sized frame / canvas),
   // the player's own controls, and normal page layout (something that isn't on top of anything).
-  function isOurs(e) { return e.id === '__vtvRing' || e.id === '__vtvBanner' || e.id === '__vtvTime' || e === tab; }
+  function isOurs(e) { return e.id === '__vtvRing' || e.id === '__vtvBanner' || e.id === '__vtvTime' || e === tab || (titleCopy && e === titleCopy); }
   function area(r) { return Math.max(0, r.width) * Math.max(0, r.height); }
   function coverage(r, m) {   // how much of rect m is covered by rect r (0..1)
     const w = Math.min(r.right, m.right) - Math.max(r.left, m.left), h = Math.min(r.bottom, m.bottom) - Math.max(r.top, m.top);

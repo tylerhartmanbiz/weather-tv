@@ -159,11 +159,43 @@
   // Back closes the website only when pressed twice (one press could be a mistake).
   function backPressed() {
     const now = Date.now();
-    if (now - backAt < S.backTwiceMs) { backAt = 0; cmd('close'); return; }
+    if (now - backAt < S.backTwiceMs) { backAt = 0; closeNow(); return; }
     backAt = now;
     note('Press Back again to close the website');
   }
+  // ---------- preloading (index.html decides when) ----------
+  // The website is open but covered by a copy of the title page, so the remote still belongs to
+  // the title page: keys go there (window.preKey). 'closing' = told to close, not gone yet.
+  let pre = null, preStarted = false;       // null | 'open' | 'closing'
+  const say = n => cmd('scroll', { dx: 7654321, dy: n });     // to site-nav.js, see there
+  // The app shows the website's empty (white) page until it answers. Its hint box is drawn above
+  // the website and is nearly black, so blank text as big as the screen makes that dark instead.
+  const DARK = '\u2003'.repeat(70) + '\u2800' + '\n\u2800'.repeat(60);
+  let dark = false, darkTimer = null;
+  function setDark(on) {
+    clearTimeout(darkTimer);
+    if (on) darkTimer = setTimeout(() => setDark(false), 8000);
+    if (on === dark) return;
+    dark = on;
+    cmd('hint', { text: on ? DARK : '' });
+  }
+  function preStart() { pre = 'open'; preStarted = false; }
+  // say(2) first: otherwise the app may take up to a second to notice that it was closed.
+  function closeNow() { if (state.nav) say(2); cmd('close'); }
+  function preCancel() { if (pre === 'open') { pre = 'closing'; closeNow(); } }
+  function preEnd() { pre = null; dark = false; clearTimeout(darkTimer); }
+  function reveal() {
+    pre = null;
+    setDark(false);
+    swallow = 'ok';                         // (the OK press that did this isn't for the website)
+    setTimeout(() => { if (swallow === 'ok') swallow = null; }, 1500);
+    say(1);
+    if (preStarted) return unlock();
+    clearTimeout(modeTimer);
+    modeTimer = setTimeout(unlock, 8000);
+  }
   function onShown() {
+    if (pre === 'open') setDark(true);
     shownAt = Date.now();
     holding = false;
     hiddenAt = null;
@@ -180,6 +212,7 @@
       if (S.startMode === 'buttons' && s && s.nav && s.navReady) setMode('buttons');
       else park();                                    // no cursor while the page sets itself up
     });
+    cmd('cursor', { x: 9999, y: 9999 });              // (right away)
     clearTimeout(modeTimer); switchedByHand = false; backAt = 0; modeTimerStarted = false;
     locked = true; clearTimeout(lockFallback); visibleAt = tapAt = 0; readyEarly = false;
     if (waitTab) waitTab.done(false);
@@ -193,6 +226,7 @@
     modeTimer = setTimeout(unlock, S.buttonsAfterMs == null ? 0 : S.buttonsAfterMs);
   }
   function unlock() {
+    if (pre) return;
     clearTimeout(modeTimer);
     locked = false;                                     // the remote works from now on
     if (switchedByHand || mode === 'buttons' || !state.open || !(state.nav && state.navReady)) return;
@@ -208,10 +242,10 @@
       else { const w = waitTab; setTimeout(() => { if (waitTab === w) w.done(false); }, 700); }
       return;
     }
-    if (!S.quickStart || !locked) return;
+    if (!S.quickStart && !pre || !locked) return;
     if (!visibleAt) { readyEarly = true; return; }
     if (!tapAt) { clearTimeout(autoTimer); autoTimer = setTimeout(autoTap, Math.max(0, 300 - (Date.now() - visibleAt))); }
-    else if (Date.now() - tapAt > 300) unlock();
+    else if (Date.now() - tapAt > 300) { if (pre) preStarted = true; else unlock(); }
   }
   // The next episode is loaded in a hidden tab inside the website (site-nav.js): switch to it and
   // click it. false = not possible (then the website is closed and opened again, as before).
@@ -231,6 +265,7 @@
   function onVisible() {         // the website's page just appeared (loaded)
     if (!modeTimerStarted) { modeTimerStarted = true; startButtonsTimer(); }
     visibleAt = Date.now();
+    setDark(false);
     if ((!S.autoClick && !S.autoHold) || autoDone) return;
     autoDone = true;
     clearTimeout(autoTimer);
@@ -242,6 +277,7 @@
       if (S.autoClick) {           // one click in the middle, with the cursor (cursor mode for a moment)
         const was = mode;
         if (was === 'buttons') { mode = 'cursor'; hiddenAt = null; }
+        if (pre) { cmd('tap', { x: Math.round(state.w / 2), y: Math.round(state.h / 2) }, true); return; }   // unseen
         cmd('center');
         cmd('tap', null, true);
         if (was === 'buttons') setTimeout(() => { if (mode === 'cursor' && state.open) setMode('buttons', true); }, 700);
@@ -299,6 +335,7 @@
   }
 
   function onKey(k) {
+    if (pre) { if (window.preKey) window.preKey(k); return; }
     if (locked && k.key !== 'back') return;            // not yet: only Back works
     if (k.key === 'menu') { menuKey(k); return; }
     if (k.key === 'ok' && k.down && k.repeat === 0 && countOk()) { swallow = 'ok'; return; }
@@ -341,18 +378,20 @@
 
   // The page script for the website (overlay remover + button mode), sent to the app once.
   // next = the episodes after this one, for the hidden tab. Only sent again when that list changed.
-  let navSrc = null, navNext = '[]', navSent = null;
+  let navSrc = null, navNext = '[]', navPre = 'null', navSent = null;
   function sendNav(fresh) {
-    const got = navSrc && !fresh ? Promise.resolve(navSrc) : fetch('site-nav.js?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : null);
+    const got = navSrc && !fresh ? Promise.resolve(navSrc) : fetch('site-nav.js?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : null)
+      .then(src => src && src.replace(/^\s*\/\/.*\n/gm, '').replace(/^\s+/gm, ''));   // (without the comment lines: the app takes 200000 characters)
     return got.then(src => {
       if (!src) return null;
-      navSrc = src; navSent = navNext;
-      return cmd('navscript', { src: src.replace('/*NEXT*/[]/*END*/', () => navNext) });
+      navSrc = src; navSent = navNext + navPre;
+      return cmd('navscript', { src: src.replace('/*NEXT*/[]/*END*/', () => navNext).replace('/*PRE*/null/*END*/', () => navPre) });
     }).catch(() => null);
   }
-  function prepare(next) {
+  function prepare(next, copy) {
     navNext = JSON.stringify(next || []);
-    return navSent === navNext ? Promise.resolve() : sendNav();
+    navPre = JSON.stringify(copy || null);
+    return navSent === navNext + navPre ? Promise.resolve() : sendNav();
   }
   sendNav();
   cmd('settings', { timeoutMin: S.timeoutMin, sniff: S.sniff ? 1 : 0 });   // newer app: live settings
@@ -366,7 +405,8 @@
       else if (ev.type === 'checking') onChecking();
       // also: 'loaded' (page finished), 'rejected' (a checked video link wasn't one)
     },
-    prepare, nextTab,
+    prepare, nextTab, closeNow, room: () => 196000 - (navSrc || '').length - 4000, preStart, preCancel, preEnd, reveal,
+    get pre() { return pre; }, get preStarted() { return preStarted; },
     get mode() { return mode; },
     get locked() { return locked; },
   };

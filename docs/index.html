@@ -507,7 +507,7 @@ window.siteEvent = ev => {
 
 const fillUrl = (tmpl, id, s, e) => tmpl.replace('{imdb_id}', id).replace('{season}', s).replace('{episode}', e);
 let siteNext = [];                 // "season:episode" of the episodes the website can switch to by itself
-async function prepareNext(t, season, episode) {
+async function prepareNext(t, season, episode, copy) {
   const c = await config(), out = [];
   if (t.isTv && c.openUrlTv) {
     const aired = maze.id === t.id && maze.show ? (((maze.show._embedded || {}).episodes) || [])
@@ -517,9 +517,112 @@ async function prepareNext(t, season, episode) {
     if (i >= 0) for (const [s, e] of aired.slice(i + 1, i + 11)) out.push({ k: `${s}:${e}`, u: fillUrl(c.openUrlTv, t.id, s, e) });
   }
   siteNext = out.map(x => x.k);
-  if (window.SiteControl && window.SiteControl.prepare) await window.SiteControl.prepare(out);
+  if (window.SiteControl && window.SiteControl.prepare) await window.SiteControl.prepare(out, copy);
 }
+// ---------- preloading: the website is ready, clicked and paused before you press Play ----------
+// The app can only show the website on top of everything. So while you rest on Play, it's opened
+// with a copy of this very screen drawn over it (site-nav.js), and Play only lifts that copy. Any
+// other key closes it again and works here as always.
+const PRELOAD = { on: true, afterMs: 600, againMs: 1500, maxMs: 9 * 60000 };
+let preload = null, preTimer = null, preHold = false, preSeen = '', caught = null, closing = Promise.resolve(), detailDone = '';
+const preKeyOf = (t, s, e) => t.isTv ? `${t.id}:${s}:${e}` : t.id;
+function canPreload() {
+  return PRELOAD.on && !preHold && !preload && screen === 'detail' && current && detailDone === current.id && !pick.loading &&
+    document.activeElement === $('openBtn') && window.SiteControl && window.SiteControl.preStart && !window.SiteControl.pre;
+}
+function planPreload() {
+  clearTimeout(preTimer);
+  if (current && canPreload()) preTimer = setTimeout(startPreload, preSeen === current.id ? PRELOAD.againMs : PRELOAD.afterMs);
+}
+async function startPreload() {
+  if (!canPreload()) return;
+  const t = current, s = pick.season, e = pick.episode, p = preload = { key: preKeyOf(t, s, e), opened: false };
+  preSeen = t.id;
+  const alive = () => preload === p && screen === 'detail' && current === t;
+  try {
+    const c = await config(), tmpl = t.isTv ? c.openUrlTv : c.openUrl, copy = await copyScreen(window.SiteControl.room());
+    await closing;
+    if (!tmpl || !alive()) throw 0;
+    await prepareNext(t, s, e, copy);
+    if (!alive()) throw 0;
+    window.SiteControl.preStart();
+    p.opened = true;
+    p.done = new Promise(res => { pendingOpen = res; });
+    p.done.then(d => {                     // closed: cancelled, crashed, or the app caught the video itself
+      if (preload === p) { preload = null; preHold = true; if (safeVideos(d).length) caught = { key: p.key, d, at: Date.now() }; }
+      window.SiteControl.preEnd();
+    });
+    const j = await (await fetch('api/open?async=1&url=' + encodeURIComponent(fillUrl(tmpl, t.id, s, e)), { cache: 'no-store' })).json();
+    if (!j.started && pendingOpen) { pendingOpen(j); pendingOpen = null; }
+    setTimeout(() => { if (preload === p) { preHold = true; cancelPreload(); } }, PRELOAD.maxMs);
+  } catch (x) { if (preload === p) preload = null; }
+}
+function cancelPreload() {
+  clearTimeout(preTimer);
+  const p = preload;
+  preload = null;
+  if (p && p.opened) { window.SiteControl.preCancel(); closing = p.done; }
+  return closing;
+}
+// The remote while the website is open behind the copy. Everything works on this page.
+const PRE_KEYS = { left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', ok: 'Enter' };
+window.preKey = k => {
+  if (!k.down) return;
+  if (k.key === 'back') { if (!k.repeat) { cancelPreload(); window.onTvBack(); } return; }
+  if (k.key === 'ok' && k.repeat) return;
+  if (!PRE_KEYS[k.key]) return;
+  if (k.key !== 'ok' || document.activeElement !== $('openBtn')) cancelPreload();
+  (document.activeElement || document).dispatchEvent(new KeyboardEvent('keydown', { key: PRE_KEYS[k.key], bubbles: true, cancelable: true, repeat: k.repeat > 0 }));
+};
+// This screen as it looks now: its styles (sizes no longer depend on the page they're put in), its
+// elements, and the pictures you can see, packed in so they're there at once.
+async function copyScreen(room) {        // room = how many characters it may take in all
+  const css = document.querySelector('style').textContent.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(-?[\d.]+)rem\b/g, 'calc($1 * var(--r))')
+    .replace(/:focus\b/g, '.isfocus').replace(/\n\s*/g, '\n') +
+    '.appcopy{--r:clamp(14px,1.5vw,28px);font-size:var(--r);position:fixed;inset:0;background:#000;color:#e8ebef;font-family:system-ui,sans-serif;font-weight:400;line-height:normal;text-align:left;letter-spacing:normal;overflow:hidden}';
+  const src = $('detail'), all = [src, ...src.querySelectorAll('*')], copy = src.cloneNode(true), twin = [copy, ...copy.querySelectorAll('*')];
+  const scroll = [], pics = [], got = [];
+  all.forEach((x, i) => {
+    const y = twin[i];
+    if (x === document.activeElement) y.classList.add('isfocus');
+    if (x.id && (x.scrollLeft || x.scrollTop)) scroll.push([x.id, x.scrollLeft, x.scrollTop]);
+    if (x.tagName !== 'IMG') return;
+    y.removeAttribute('loading'); y.removeAttribute('onerror');
+    const r = x.getBoundingClientRect();
+    if (x.complete && x.naturalWidth && r.width && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth) pics.push([x, y, r]);
+    else y.removeAttribute('src');
+  });
+  const small = copy.outerHTML;
+  await Promise.race([new Promise(r => setTimeout(r, 2500)), Promise.all(pics.map(async ([x, y, r]) => {
+    try {
+      got.push([await createImageBitmap(await (await fetch(x.src)).blob()), x, y, r]);
+    } catch (e) { /* its address stays */ }
+  }))]);
+  // Sharp enough to look the same, smaller if they don't fit. (The background is dim: less is enough.)
+  for (const [size, q] of [[1.5, .7], [1.2, .6], [1, .55], [.8, .5], [.65, .45], [.5, .4], [.35, .35]]) {
+    for (const [b, x, y, r] of got) {
+      const w = r.width * Math.min(size, Math.max(1, devicePixelRatio || 1) * size) * (x.id === 'dbgimg' ? .5 : 1), k = Math.min(1, w / b.width), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(b.width * k)); c.height = Math.max(1, Math.round(b.height * k));
+      c.getContext('2d').drawImage(b, 0, 0, c.width, c.height);
+      y.src = c.toDataURL('image/webp', q);
+    }
+    const out = { css, html: copy.outerHTML, scroll };
+    if (JSON.stringify(out).length <= room) return out;
+  }
+  return { css, html: small, scroll };
+}
+
 async function openStream(t, season, episode) {
+  const key = preKeyOf(t, season, episode);
+  if (preload && preload.opened && preload.key === key) {      // ready behind the copy: just show it
+    const p = preload;
+    preload = null;
+    siteShownAt = Date.now(); checks = [];
+    window.SiteControl.reveal();
+    return p.done;
+  }
+  await cancelPreload();
+  if (caught && caught.key === key && Date.now() - caught.at < 5 * 60000) { const d = caught.d; caught = null; return d; }
   const c = await config();
   const tmpl = t.isTv ? c.openUrlTv : c.openUrl;
   if (!tmpl) throw new Error(`Your settings have no "${t.isTv ? 'openUrlTv' : 'openUrl'}" for this kind of title.`);
@@ -722,7 +825,7 @@ function playNext() {
   if (where === 'site') {
     const reopen = () => {                 // close the website; openVideo continues with the next one
       autoNextPending = true;
-      fetch('api/site?op=close', { cache: 'no-store' }).catch(() => {});
+      if (window.SiteControl && window.SiteControl.closeNow) window.SiteControl.closeNow(); else fetch('api/site?op=close', { cache: 'no-store' }).catch(() => {});
     };
     if (siteNext[0] !== `${n.season}:${n.episode}` || !window.SiteControl || !window.SiteControl.nextTab) return reopen();
     window.SiteControl.nextTab().then(ok => {
@@ -931,7 +1034,7 @@ function addForYou() {               // picked from what you watch, favorite and
 // Something for the home screen arrived (favorites, genres, the For you data). Right after the
 // app opens the first row is selected (For you as soon as it's there), until a key is pressed.
 let starting = true;
-document.addEventListener('keydown', () => { starting = false; }, true);
+document.addEventListener('keydown', () => { starting = false; preHold = false; if (screen === 'detail') setTimeout(planPreload, 0); }, true);
 function homeReady() {
   if (screen !== 'search' || q.value.trim()) return;
   if (starting || !homeEl.contains(document.activeElement)) {
@@ -989,6 +1092,7 @@ function detailFocus(x) {
   } else x.scrollIntoView({ block: 'center', inline: 'nearest' });
   if (x.season != null) chooseSeason(x.season);
   if (x.episode != null) showEpInfo(x.episode);
+  if (x === $('openBtn')) planPreload(); else clearTimeout(preTimer);
 }
 function rowTarget(row, from) {   // in a row: the chosen season / the picked episode, else the nearest one across
   const items = [...row.querySelectorAll('[tabindex]')];
@@ -1246,7 +1350,8 @@ function renderPlay() {
   } else { b.textContent = '▶ Play'; st.textContent = ''; }
   clearTimeout(prepTimer);               // have the website's script ready before Play is pressed
   const t = current, s = pick.season, e = pick.episode;
-  prepTimer = setTimeout(() => { if (screen === 'detail' && current === t) prepareNext(t, s, e).catch(() => {}); }, 400);
+  prepTimer = setTimeout(() => { if (screen === 'detail' && current === t && !preload) prepareNext(t, s, e).catch(() => {}); }, 400);
+  planPreload();
 }
 let prepTimer = null;
 function renderPick() { renderSeasons(); renderEpisodes(); renderPlay(); }
@@ -1469,7 +1574,8 @@ async function openDetail(r, fromMore) {
   renderDetail({ ...current, loading: !current.plot });
   show('detail');
   $('openBtn').focus({ preventScroll: true });
-  if (current.plot) return;
+  detailDone = '';
+  if (current.plot) { detailDone = r.id; planPreload(); return; }
   const id = r.id;
   try {
     const full = await imdbTitle(id, !!r.isTv);
@@ -1480,6 +1586,7 @@ async function openDetail(r, fromMore) {
       renderDetail(current);
     }
   } catch (e) { if (current && current.id === id) renderDetail(current); }
+  if (current && current.id === id) { detailDone = id; planPreload(); }
 }
 
 // ---------- Open: scrape on the computer, then buffer at top quality, then play ----------
@@ -1520,6 +1627,7 @@ async function openVideo() {
   }
   const list = safeVideos(d);
   if (!list.length && d && d.error === 'Cancelled.') {   // Back on the website: straight to the title
+    preHold = true;                        // (you just left it: not again until you do something here)
     show('detail'); $('openBtn').focus(); return;
   }
   show('loader');
