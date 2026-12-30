@@ -1589,11 +1589,11 @@ document.addEventListener('keydown', e => {
   if (upNext && upNext.where === 'player' && (k === 'Enter' || k === ' ')) { e.preventDefault(); playNext(); return; }
   if (k === 'ArrowUp') { e.preventDefault(); openSearch(); return; }
   if (opened) {
-    // Held: a jump 4 times a second, 10 s each, growing to 30 s from 3 to 10 s of holding (as in site-nav.js)
+    // Held: a jump 4 times a second, 10 s each, growing to 50 s from 3 to 10 s of holding (as in site-nav.js)
     if (!e.repeat) skipFrom = Date.now();
     else if ((k === 'ArrowRight' || k === 'ArrowLeft') && Date.now() - lastSkip < 230) { e.preventDefault(); return; }
     lastSkip = Date.now();
-    const skip = Math.round(10 + 20 * Math.min(1, Math.max(0, (lastSkip - skipFrom - 3000) / 7000)));
+    const skip = Math.round(10 + 40 * Math.min(1, Math.max(0, (lastSkip - skipFrom - 3000) / 7000)));
     if (k === 'ArrowRight') video.currentTime = Math.min(video.duration || Infinity, video.currentTime + skip);
     else if (k === 'ArrowLeft') video.currentTime = Math.max(0, video.currentTime - skip);
     else if (k === 'Enter' || k === ' ' || k === 'MediaPlayPause') video.paused ? video.play() : video.pause();

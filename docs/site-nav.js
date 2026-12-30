@@ -378,8 +378,8 @@
   });
   // One press = 10 s. Held = a jump about 4 times a second (the remote repeats a held key far
   // faster than that, the rest is dropped): 10 s each for the first 3 s, then smoothly growing to
-  // 30 s each after 10 s of holding, and no faster. (index.html has the same curve.)
-  const holdStep = ms => Math.round(10 + 20 * Math.min(1, Math.max(0, (ms - 3000) / 7000)));
+  // 50 s each after 10 s of holding, and no faster. (index.html has the same curve.)
+  const holdStep = ms => Math.round(10 + 40 * Math.min(1, Math.max(0, (ms - 3000) / 7000)));
   let lastSeek = 0, lastSeekKey = 0, holdFrom = 0, holdDir = 0;
   function seek(dir) {
     const now = Date.now();
