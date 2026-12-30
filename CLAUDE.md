@@ -34,20 +34,36 @@ never create files under docs/signal/.
 - `d3e62ad` (Dec 30 2026): quick start + next-episode tab, before preloading behind a copy of the
   title page. (Softer: `PRELOAD.on = false` in `docs/index.html` turns only the preloading off.)
 
-- `b161d93` (Dec 30 2026): first version of the preloading (lost the preload when Play was pressed early).
+- `8dc8911` (Dec 30 2026): the same files as `8c1487b`, live again while the preloading was rebuilt.
+- Don't go back to `b161d93` / `ed48730`: first tries at preloading (sound without picture, black flashes).
 
 ## Preloading before Play
-The app always draws the website opaque and on top. So while Play has the focus on a title page,
-`docs/index.html` opens the website with a copy of the title page (copyScreen) that site-nav.js draws
-over it (PRE); underneath it's muted, clicked and paused at the start. Play lifts the copy (reveal,
-sent as `op=scroll` dx=7654321). Keys go to the title page meanwhile (preKey); any key that leaves
-Play closes the website. navscript may be 200000 characters in all: copyScreen shrinks its pictures.
-Title details are fetched while a poster has the focus (remember/titleOnce), so the preload can start
-at once. Play pressed early joins the running preload (or starts one, startPreload(true)); the copy
-stays until the video runs (at most 12 s) and says Getting ready / Ready / Starting next to Play.
-Pings: one = "click the middle" (repeated by site-nav.js while nothing plays), two = "it plays".
-Commands sent before the website's "visible" event are lost. Test with a slow CPU and a late player.
-Until the website answers, its view is empty (white), so site-control.js covers it with the hint box.
+The app always draws the website opaque and on top, and its page can't go above it. So when a title
+page opens, `docs/index.html` opens the website with a copy of the title page (copyScreen) that
+site-nav.js draws over it; underneath it's clicked and paused at the start, really muted (soft 'hold').
+Play lifts the copy (reveal, `op=scroll` dx=7654321 dy=1; soft 'go', then '' when a video runs).
+Rule: sound only without the copy, and the copy goes as soon as any big video runs (max 10 s).
+- Other keys work on the title page and the copy follows (followCopy, dy >= 100000).
+- The TV is dark for 1-2 s while the website starts. That happens once, during the change from poster
+  to title page (hush + the app's hint box with the title's name). Later (after Back, another season)
+  nothing is loaded until Play is pressed. Too slow twice (slowMs) = no more preloading until restart.
+- Only with a web engine that puts the script into the player's frame too (navFrames, Chrome 90+);
+  otherwise it works as before the preloading.
+- navscript may be 200000 characters in all: copyScreen shrinks its pictures.
+- Pings: one = "click the middle", two = "it plays". site-control.js also clicks again by itself;
+  site-nav.js drops clicks once the video runs. Commands before the "visible" event are lost.
+- Button mode from the start (`startMode: 'buttons'` in site-control.js).
+
+## New versions load by themselves
+The app keeps its page alive when you leave with Home, and doesn't let the page reload itself. So
+index.html looks for a newer version (Last-Modified) and runs it in a full-screen frame over itself
+(startAgain), passing on siteEvent / onTvBack. The small date top right on the home screen = version.
+
+## Testing on virtual devices: tvtest/
+Pushing `docs/` or `tvtest/` to a `claude/**` branch runs `.github/workflows/tv-test.yml`: the TV's app
+(built from 6436764) on Android 11 (old web engine) and 14, against a made-up website (never the real
+one), used with the remote's keys (`tvtest/steps.sh`). Pictures, films and the log are its artifacts.
+Change anything about opening / preloading / playing: run this before pushing to main.
 
 ## Quick start and the next-episode tab
 site-nav.js sends one `.m3u8` ping when the player is ready for the middle click and one
