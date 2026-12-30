@@ -26,6 +26,19 @@ every .m3u8 request, checks it, rejects it (404) and sends "checking" to the pag
 uses three in a row). Never use .mp4 for this (an .mp4 is accepted without being fetched) and
 never create files under docs/signal/.
 
+## Restore points (the owner may say "go back")
+- `8c1487b` (Dec 30 2026): last version before the quick start / hidden next-episode tab. To go
+  back: restore `docs/index.html`, `docs/site-control.js`, `docs/site-nav.js` from it, push to main.
+  (Softer: `quickStart: false` in `docs/site-control.js` brings back only the old waiting times.)
+
+## Quick start and the next-episode tab
+The app always draws the website opaque and on top, so it can't be preloaded behind the title page.
+Instead site-nav.js sends one `.m3u8` ping when the player is ready for the middle click and one
+when the movie plays (site-control.js clicks / unlocks then; the fixed times are the fallback).
+The next episode is loaded by site-nav.js in a hidden, paused frame inside the website (2 min
+before the end, or on the first Menu press) and switched to with the Tab key; two pings = switched,
+one or none = not possible, then the website is closed and reopened as before.
+
 ## Workflow
 - Push finished changes straight to `main` (no PR, don't ask). `docs/` is live as soon as Pages deploys.
 - Never open `docs/config-noclaude.json`.

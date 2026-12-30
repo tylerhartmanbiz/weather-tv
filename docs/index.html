@@ -505,12 +505,27 @@ window.siteEvent = ev => {
   try { if (window.SiteControl) window.SiteControl.onEvent(ev); } catch (e) { }
 };
 
+const fillUrl = (tmpl, id, s, e) => tmpl.replace('{imdb_id}', id).replace('{season}', s).replace('{episode}', e);
+let siteNext = [];                 // "season:episode" of the episodes the website can switch to by itself
+async function prepareNext(t, season, episode) {
+  const c = await config(), out = [];
+  if (t.isTv && c.openUrlTv) {
+    const aired = maze.id === t.id && maze.show ? (((maze.show._embedded || {}).episodes) || [])
+      .filter(e => e.season > 0 && Number.isInteger(e.number) && e.airdate && e.airdate <= today()).map(e => [e.season, e.number])
+      : (pick.season === season && pick.episodes || []).map(e => [season, e.episode]);
+    const i = aired.findIndex(([s, e]) => s === season && e === episode);
+    if (i >= 0) for (const [s, e] of aired.slice(i + 1, i + 11)) out.push({ k: `${s}:${e}`, u: fillUrl(c.openUrlTv, t.id, s, e) });
+  }
+  siteNext = out.map(x => x.k);
+  if (window.SiteControl && window.SiteControl.prepare) await window.SiteControl.prepare(out);
+}
 async function openStream(t, season, episode) {
   const c = await config();
   const tmpl = t.isTv ? c.openUrlTv : c.openUrl;
   if (!tmpl) throw new Error(`Your settings have no "${t.isTv ? 'openUrlTv' : 'openUrl'}" for this kind of title.`);
-  const url = tmpl
-    .replace('{imdb_id}', t.id).replace('{season}', season).replace('{episode}', episode);
+  const url = fillUrl(tmpl, t.id, season, episode);
+  // the next episodes, for the hidden tab in the website (at most 1.5 s, normally sent already)
+  await Promise.race([prepareNext(t, season, episode), new Promise(r => setTimeout(r, 1500))]);
   // New app: answers {started} at once and sends the result later as an event.
   // Older app: answers with the result itself when the website closes.
   const done = new Promise(res => { pendingOpen = res; });
@@ -649,6 +664,7 @@ video.addEventListener('error', () => { if (screen !== 'loader' && !hls) recover
 // Back keeps watching. Works in the app's player, and in the website when the app passes on
 // "the video is ending" (site-nav.js -> app -> here; app versions from Dec 2026).
 let lastSkip = 0, skipFrom = 0;
+let openLabel = null;
 let upNext = null, watching = null, autoNextPending = false, checks = [], siteShownAt = 0;
 function nearEndAfterMs() {        // the signal only counts once the episode could be near its end
   const ep = watching && (pick.episodes || []).find(e => e.episode === watching.episode && pick.season === watching.season);
@@ -703,9 +719,20 @@ function playNext() {
   cancelUpNext();
   if (watching && (!current || current.id !== watching.id)) current = { ...watching };
   pick.season = n.season; pick.episode = n.episode;
-  if (where === 'site') {                  // close the website; openVideo continues with the next one
-    autoNextPending = true;
-    fetch('api/site?op=close', { cache: 'no-store' }).catch(() => {});
+  if (where === 'site') {
+    const reopen = () => {                 // close the website; openVideo continues with the next one
+      autoNextPending = true;
+      fetch('api/site?op=close', { cache: 'no-store' }).catch(() => {});
+    };
+    if (siteNext[0] !== `${n.season}:${n.episode}` || !window.SiteControl || !window.SiteControl.nextTab) return reopen();
+    window.SiteControl.nextTab().then(ok => {
+      if (!ok) return reopen();
+      siteNext.shift();                    // the website shows the next episode now, without closing
+      recordProgress(current, n.season, n.episode); renderPick();
+      watching = { ...current, season: n.season, episode: n.episode };
+      if (openLabel) openLabel.label = `${current.title} · S${n.season} E${n.episode}`;
+      siteShownAt = Date.now(); checks = [];
+    });
   } else { stopVideo(); openVideo(); }
 }
 video.addEventListener('timeupdate', () => {
@@ -1217,7 +1244,11 @@ function renderPlay() {
     st.textContent = '';
     if (p) { st.append(el('b', '', `✓ Watched S${p.s} E${p.e}`)); st.append(document.createTextNode(`   ·   Up next S${p.ns} E${p.ne}`)); }
   } else { b.textContent = '▶ Play'; st.textContent = ''; }
+  clearTimeout(prepTimer);               // have the website's script ready before Play is pressed
+  const t = current, s = pick.season, e = pick.episode;
+  prepTimer = setTimeout(() => { if (screen === 'detail' && current === t) prepareNext(t, s, e).catch(() => {}); }, 400);
 }
+let prepTimer = null;
 function renderPick() { renderSeasons(); renderEpisodes(); renderPlay(); }
 async function loadEpisodes() {
   const token = ++pick.token, id = current.id, season = pick.season;
@@ -1465,6 +1496,7 @@ async function openVideo() {
   if (tv) { recordProgress(current, pick.season, pick.episode); renderPick(); }
   watching = { ...current, season: pick.season, episode: pick.episode };
   cancelUpNext();
+  openLabel = t;
   const token = ++openToken;
   stopVideo();
   $('ltitle').textContent = t.label;

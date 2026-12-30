@@ -22,7 +22,9 @@
   // ---------- settings: change these freely ----------
   const S = {
     autoClick: true,          // click the middle of the screen once, after the page shows...
-    autoClickAfterMs: 3000,   // ...this long after it shows (done with the cursor, in cursor mode)
+    // ...as soon as site-nav.js says the player is ready, at the latest this long after it shows
+    autoClickAfterMs: 3000,
+    quickStart: true,         // false = always wait the full times (autoClickAfterMs, buttonsAfterMs)
     noClicksFirstMs: 6000,    // your clicks are ignored this long after the website starts loading (the auto click isn't)
     autoHold: false,          // put the finger down in the middle as soon as the page shows (hold mode)
     autoHoldAfterMs: 150,     // ...this long after the page shows (after the click, if autoClick)
@@ -36,7 +38,7 @@
     multiPressMs: 400,        // OK presses this close together count as a triple press (switch mode)
     modeHintMs: 3500,         // how long the "button mode" / "cursor mode" note shows
     startMode: 'cursor',      // 'buttons' or 'cursor': the mode the website opens in
-    buttonsAfterMs: 15000,    // ...then button mode this long after the page has loaded (appeared)
+    buttonsAfterMs: 15000,    // ...then button mode when the video plays, at the latest this long after the page appeared
                               //    (null = never; not if you already switched yourself with OK x3)
     backTwiceMs: 2000,        // Back closes the website only when pressed twice within this long
     // Sent to the app (newer app versions; older ones ignore it):
@@ -50,11 +52,11 @@
   let holding = false;          // finger down? (known right away, not only after the app answers)
   let swallow = null;          // a key whose press only revealed the cursor
   // Commands run one after another, in order (so a "down" never overtakes a "move").
-  let shownAt = 0;
+  let shownAt = 0, locked = true;   // locked: see onKey
   const isClick = (op, params) => op === 'tap' || op === 'down' ||
     (op === 'key' && params && (params.code === 'enter' || params.code === 'space'));
   function cmd(op, params, auto) {   // auto = the program's own click (never held back)
-    if (!auto && isClick(op, params) && Date.now() - shownAt < S.noClicksFirstMs) return chain;   // yours, too soon: ignored
+    if (!auto && locked && isClick(op, params) && Date.now() - shownAt < S.noClicksFirstMs) return chain;   // yours, too soon: ignored
     if (op === 'down') holding = true;
     else if (op === 'up' || op === 'close') holding = false;
     const q = Object.entries(params || {}).map(([k, v]) => '&' + k + '=' + encodeURIComponent(v)).join('');
@@ -80,7 +82,7 @@
     clearTimeout(pendingOk); pendingOk = null; pendingFns = [];
     if (mode === 'cursor' && !(state.nav && state.navReady)) {
       if (state.nav) {           // app can do it, the page script just hadn't arrived: send it now
-        sendNav().then(() => cmd('hello')).then(s => {
+        sendNav(true).then(() => cmd('hello')).then(s => {
           note(s && s.navReady ? 'Button mode is ready from the next website you open'
             : 'Button mode couldn\'t start (no connection?) · try again');
         });
@@ -153,7 +155,7 @@
   let modeTimer = null, switchedByHand = false, backAt = 0, modeTimerStarted = false;
   // Until button mode has come on (S.buttonsAfterMs after the page loaded) the remote does
   // nothing but Back, so nothing is pressed or moved by accident while the page sets itself up.
-  let locked = true, lockFallback = null;
+  let lockFallback = null;
   // Back closes the website only when pressed twice (one press could be a mistake).
   function backPressed() {
     const now = Date.now();
@@ -174,12 +176,13 @@
       // Button mode needs the app version that can press keys on the website (s.nav), and the
       // page script (site-nav.js). If the script never arrived (e.g. no connection at launch),
       // send it again now; it applies to the next website opened.
-      if (s && s.nav && !s.navReady) sendNav();
+      if (s && s.nav && !s.navReady) sendNav(true);
       if (S.startMode === 'buttons' && s && s.nav && s.navReady) setMode('buttons');
       else park();                                    // no cursor while the page sets itself up
     });
     clearTimeout(modeTimer); switchedByHand = false; backAt = 0; modeTimerStarted = false;
-    locked = true; clearTimeout(lockFallback);
+    locked = true; clearTimeout(lockFallback); visibleAt = tapAt = 0; readyEarly = false;
+    if (waitTab) waitTab.done(false);
     lockFallback = setTimeout(() => { if (!modeTimerStarted) { modeTimerStarted = true; startButtonsTimer(); } }, 25000);
     if (S.hint) cmd('hint', { text: S.hint });
   }
@@ -187,20 +190,55 @@
   let autoTimer = null;
   function startButtonsTimer() {
     clearTimeout(modeTimer);
-    modeTimer = setTimeout(() => {
-      locked = false;                                   // the remote works from now on
-      if (switchedByHand || mode === 'buttons' || !state.open || !(state.nav && state.navReady)) return;
-      if (holding) cmd('up');
-      setMode('buttons');
-    }, S.buttonsAfterMs == null ? 0 : S.buttonsAfterMs);
+    modeTimer = setTimeout(unlock, S.buttonsAfterMs == null ? 0 : S.buttonsAfterMs);
+  }
+  function unlock() {
+    clearTimeout(modeTimer);
+    locked = false;                                     // the remote works from now on
+    if (switchedByHand || mode === 'buttons' || !state.open || !(state.nav && state.navReady)) return;
+    if (holding) cmd('up');
+    setMode('buttons');
+  }
+  // "checking" from the app: site-nav.js says "ready for the click", then "the video plays" (or the
+  // player itself asked for its video, which means the same).
+  let visibleAt = 0, tapAt = 0, readyEarly = false, waitTab = null;
+  function onChecking() {
+    if (waitTab) {                                       // two pings = switched, only one = not possible
+      if (++waitTab.n >= 2) waitTab.done(true);
+      else { const w = waitTab; setTimeout(() => { if (waitTab === w) w.done(false); }, 700); }
+      return;
+    }
+    if (!S.quickStart || !locked) return;
+    if (!visibleAt) { readyEarly = true; return; }
+    if (!tapAt) { clearTimeout(autoTimer); autoTimer = setTimeout(autoTap, Math.max(0, 300 - (Date.now() - visibleAt))); }
+    else if (Date.now() - tapAt > 300) unlock();
+  }
+  // The next episode is loaded in a hidden tab inside the website (site-nav.js): switch to it and
+  // click it. false = not possible (then the website is closed and opened again, as before).
+  let tabFails = 0;
+  function nextTab() {
+    if (tabFails >= 2 || !state.open || !state.nav || !state.navReady || waitTab) return Promise.resolve(false);
+    return new Promise(res => {
+      const timer = setTimeout(() => waitTab && waitTab.done(false), 6800);
+      waitTab = { n: 0, done: ok => {
+        clearTimeout(timer); waitTab = null; tabFails = ok ? 0 : tabFails + 1;
+        if (ok) { locked = true; tapAt = 0; startButtonsTimer(); autoTap(); }
+        res(ok);
+      } };
+      cmd('key', { code: 'tab' });
+    });
   }
   function onVisible() {         // the website's page just appeared (loaded)
     if (!modeTimerStarted) { modeTimerStarted = true; startButtonsTimer(); }
+    visibleAt = Date.now();
     if ((!S.autoClick && !S.autoHold) || autoDone) return;
     autoDone = true;
     clearTimeout(autoTimer);
-    autoTimer = setTimeout(() => {
-      if (!state.open) return;
+    autoTimer = setTimeout(autoTap, S.quickStart && readyEarly ? 300 : S.autoClickAfterMs || 0);
+  }
+  function autoTap() {
+      if (!state.open || tapAt) return;
+      tapAt = Date.now();
       if (S.autoClick) {           // one click in the middle, with the cursor (cursor mode for a moment)
         const was = mode;
         if (was === 'buttons') { mode = 'cursor'; hiddenAt = null; }
@@ -210,7 +248,6 @@
         else setTimeout(park, 300);                     // hidden again right after the click
       }
       if (S.autoHold) setTimeout(() => { cmd('center'); cmd('down', null, true); }, S.autoHoldAfterMs);
-    }, S.autoClickAfterMs || 0);
   }
 
   // Menu ☰: pressed twice = the next episode now; hold it (about 1 s) = remove whatever lies on
@@ -228,7 +265,7 @@
     if (menuHeld) { menuHeld = false; return; }
     // Pressed twice (within 2 s) = the next episode; once only asks for the second press.
     const now = Date.now();
-    if (now - menuAt > 2000) { menuAt = now; note('Press Menu ☰ again for the next episode'); return; }
+    if (now - menuAt > 2000) { menuAt = now; note('Press Menu ☰ again for the next episode'); if (state.nav && tabFails < 2) cmd('key', { code: 'tab', shift: 1 }); return; }
     menuAt = 0;
     const why = window.nextEpisodeNow ? window.nextEpisodeNow() : 'No next episode';
     if (why) note(why);
@@ -303,9 +340,19 @@
   }
 
   // The page script for the website (overlay remover + button mode), sent to the app once.
-  function sendNav() {
-    return fetch('site-nav.js?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : null)
-      .then(src => src ? cmd('navscript', { src }) : null).catch(() => null);
+  // next = the episodes after this one, for the hidden tab. Only sent again when that list changed.
+  let navSrc = null, navNext = '[]', navSent = null;
+  function sendNav(fresh) {
+    const got = navSrc && !fresh ? Promise.resolve(navSrc) : fetch('site-nav.js?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : null);
+    return got.then(src => {
+      if (!src) return null;
+      navSrc = src; navSent = navNext;
+      return cmd('navscript', { src: src.replace('/*NEXT*/[]/*END*/', () => navNext) });
+    }).catch(() => null);
+  }
+  function prepare(next) {
+    navNext = JSON.stringify(next || []);
+    return navSent === navNext ? Promise.resolve() : sendNav();
   }
   sendNav();
   cmd('settings', { timeoutMin: S.timeoutMin, sniff: S.sniff ? 1 : 0 });   // newer app: live settings
@@ -316,8 +363,11 @@
       if (ev.type === 'shown') onShown();
       else if (ev.type === 'visible') onVisible();
       else if (ev.type === 'key') onKey(ev);
-      // also: 'loaded' (page finished), 'checking' / 'rejected' (a video link is being checked)
+      else if (ev.type === 'checking') onChecking();
+      // also: 'loaded' (page finished), 'rejected' (a checked video link wasn't one)
     },
+    prepare, nextTab,
     get mode() { return mode; },
+    get locked() { return locked; },
   };
 })();
