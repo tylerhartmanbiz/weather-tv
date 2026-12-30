@@ -706,7 +706,8 @@
   for (const t of ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend', 'click']) window.addEventListener(t, ev => {
     if (!ev.isTrusted) return;
     clickedAt = Date.now();
-    const runs = soft === 'hold' && [...document.querySelectorAll('video')].some(v => !v.paused);   // loading: a click would stop it
+    const mid = Math.abs(ev.clientX - innerWidth / 2) < 6 && Math.abs(ev.clientY - innerHeight / 2) < 6;    // (touchstart has none)
+    const runs = (soft === 'hold' || (mid && !startTold)) && [...document.querySelectorAll('video')].some(v => !v.paused);   // loading: a click would stop it
     if (runs || startTold && (soft === 'hold' || Date.now() - startedAt < 2500)) { ev.stopImmediatePropagation(); if (ev.cancelable) ev.preventDefault(); }
   }, { capture: true, passive: false });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchReady, { once: true }); else watchReady();
@@ -930,9 +931,10 @@
   // The movie itself: a video longer than 5 minutes (ads and QR clips are short). Whatever holds
   // it is never hidden, at any size (players often start at 0 x 0 and grow once it loads).
   const isMovie = v => v.tagName === 'VIDEO' && isFinite(v.duration) && v.duration > 300;
+  const isEndless = v => v.tagName === 'VIDEO' && v.duration === Infinity && bigVideo(v);     // a stream without a known length
   function holdsMovie(e) {
-    if (isMovie(e)) return true;
-    for (const v of e.querySelectorAll('video')) if (isMovie(v)) return true;
+    if (isMovie(e) || isEndless(e)) return true;
+    for (const v of e.querySelectorAll('video')) if (isMovie(v) || isEndless(v)) return true;
     return false;
   }
   function playerBox(m) {     // the player's own box: the video's ancestor that's about its size

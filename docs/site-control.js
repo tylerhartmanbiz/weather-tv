@@ -172,16 +172,22 @@
   const say = n => cmd('scroll', { dx: 7654321, dy: n });     // to site-nav.js, see there
   // The app shows the website's empty (white) page until it answers. Its hint box is drawn above
   // the website and is nearly black, so blank text as big as the screen makes that dark instead.
-  const DARK = '\u2003'.repeat(70) + '\u2800' + '\n\u2800'.repeat(60);
+  // With the title's name and first words, as the title page is about to appear.
+  let card = '';
+  const darkBox = () => ('\u2003'.repeat(70) + '\u2800' + '\n\u2800'.repeat(4) + card + '\n\u2800'.repeat(38)).slice(0, 299);
   let dark = false, darkTimer = null;
   function setDark(on) {
     clearTimeout(darkTimer);
     if (on) darkTimer = setTimeout(() => setDark(false), 15000);
     if (on === dark) return;
     dark = on;
-    cmd('hint', { text: on ? DARK : '' });
+    cmd('hint', { text: on ? darkBox() : '' });
   }
-  function preStart() { pre = 'open'; preStarted = false; }
+  function preStart(title, about) {
+    pre = 'open'; preStarted = false;
+    const cut = (t, n) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '\u2026' : t; };
+    card = title ? '\n\u2003\u2003' + cut(title, 40) + (about ? '\n\u2800\n\u2003\u2003' + cut(about, 85) : '') : '';
+  }
   // say(2) first: otherwise the app may take up to a second to notice that it was closed.
   function closeNow() { if (state.nav) say(2); cmd('close'); }
   function preCancel() { if (pre === 'open') { pre = 'closing'; closeNow(); } }
@@ -207,7 +213,7 @@
     shownAt = Date.now();
     holding = false;
     hiddenAt = null;
-    mode = S.startMode; entered = started = false;
+    mode = S.startMode; entered = started = false; taps = 0; clearTimeout(tapAgain);
     okCount = 0; clearTimeout(pendingOk); pendingOk = null; pendingFns = []; clearTimeout(hintTimer);
     idle();
     autoDone = false; clearTimeout(autoTimer);
@@ -278,7 +284,7 @@
       const timer = setTimeout(() => waitTab && waitTab.done(false), 6800);
       waitTab = { n: 0, done: ok => {
         clearTimeout(timer); waitTab = null; tabFails = ok ? 0 : tabFails + 1;
-        if (ok) { locked = true; entered = started = false; tapAt = 0; startButtonsTimer(); autoTap(); }
+        if (ok) { locked = true; entered = started = false; tapAt = taps = 0; startButtonsTimer(); autoTap(); }
         res(ok);
       } };
       cmd('key', { code: 'tab' });
@@ -294,9 +300,14 @@
     clearTimeout(autoTimer);
     autoTimer = setTimeout(autoTap, S.quickStart && readyEarly ? 300 : pre ? 8000 : S.autoClickAfterMs || 0);
   }
+  let tapAgain = null, taps = 0;
   function autoTap() {
       if (!state.open || tapAt) return;
       tapAt = Date.now();
+      // Nothing after a moment (the player wasn't ready for it): once more. (Only where site-nav.js is
+      // in the player too: there it drops clicks once the video runs.)
+      clearTimeout(tapAgain);
+      if (S.autoClick && state.navFrames && ++taps < 4) tapAgain = setTimeout(() => { if (!started && state.open && tapAt) { tapAt = 0; autoTap(); } }, 1500);
       if (S.autoClick) {           // one click in the middle
         cmd('tap', { x: Math.round(state.w / 2), y: Math.round(state.h / 2) }, true);   // (no cursor to be seen)
       }

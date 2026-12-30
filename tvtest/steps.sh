@@ -8,5 +8,6 @@ for K in ad inf unmute fight; do
   opt "{\"kind\":\"$K\"}"; say "7 site kind: $K"; key $OK; sleep 7; shot ${K}_waiting; film $K 5; key $OK; filmed; shot ${K}_playing
   key $BACK; sleep .4; key $BACK; sleep 2.5; key $BACK; sleep 1.5
 done
-opt '{}'; say "8 Play pressed at once"; film quick 12; key $OK; sleep .5; key $OK; filmed; shot quick; key $BACK; sleep .4; key $BACK; sleep 2.5; key $BACK; sleep 1.5; shot home_end
-opt '{"version":"Fri, 01 Jan 2027 10:00:00 GMT"}'; say "9 leave with Home, new version meanwhile, come back"; key $HOME; sleep 8; adb shell am start -n app.weathertv/.MainActivity; sleep 8; shot updated
+opt '{}'; say "8 Play pressed at once"; film quick 10; key $OK; sleep .5; key $OK; filmed; shot quick; key $BACK; sleep .4; key $BACK; sleep 2.5; key $BACK; sleep 1.5; shot home_end
+opt '{"version":"Fri, 01 Jan 2027 10:00:00 GMT"}'; say "9 leave with Home, new version meanwhile, come back"; key $HOME; sleep 8; adb shell am start -n app.weathertv/.MainActivity; sleep 8; shot updated; key $DOWN; sleep .5; key $RIGHT; sleep .5; shot updated_moves
+say "10 the new version works: title, Play, Back"; film again 9; key $OK; filmed; shot again_ready; film replay 4; key $OK; filmed; shot again_playing; key $RIGHT; sleep .5; key $BACK; sleep .4; key $BACK; sleep 2.5; shot again_back; key $BACK; sleep 1.5; shot again_home

@@ -81,6 +81,7 @@
   #dinfo { position: relative; z-index: 2; max-width: 56vw; }
   #detail.movie #dinfo { max-width: 52vw; }
   #dtitle { font-size: 2.4rem; margin: 0; line-height: 1.1; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
+  .hush #detail > * { opacity: 0; }
   #dmeta { color: #c9d0d8; margin: .6rem 0 .7rem; display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: center; font-size: 1rem; }
   #dmeta .rating { color: #f5c518; font-weight: 700; }
   #dmeta .new { background: #e50914; color: #fff; font-weight: 800; font-size: .75rem; padding: .1rem .5rem; border-radius: .3rem; letter-spacing: .04em; }
@@ -532,6 +533,8 @@ window.siteEvent = ev => {
     return;
   }
   try { if (window.SiteControl) window.SiteControl.onEvent(ev); } catch (e) { }
+  if (ev.type === 'shown') hush(false);
+  if (ev.type === 'visible' && preload) preload.seen = true;
   if (ev.type === 'visible') followCopy();              // (you may have moved meanwhile)
 };
 
@@ -557,16 +560,26 @@ async function prepareNext(t, season, episode, copy) {
 // the video silent and paused behind the copy): not with an old web engine.
 const ENGINE = +(/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1] || 0;
 window.noPreload = () => { PRELOAD.on = false; if (preload) cancelPreload(); };
-const PRELOAD = { on: !ENGINE || ENGINE >= 90, afterMs: 300, againMs: 1200, maxMs: 9 * 60000 };
-let preload = null, preTimer = null, preHold = false, preSeen = '', caught = null, closing = Promise.resolve(), detailDone = '';
+const PRELOAD = { on: !ENGINE || ENGINE >= 90, afterMs: 0, slowMs: 5000, maxMs: 9 * 60000 };
+let preload = null, preTimer = null, preHold = false, preAuto = false, caught = null, closing = Promise.resolve(), detailDone = '';
 const preKeyOf = (t, s, e) => t.isTv ? `${t.id}:${s}:${e}` : t.id;
 function canPreload() {
-  return PRELOAD.on && !preHold && !preload && screen === 'detail' && current && detailDone === current.id && !pick.loading &&
+  return PRELOAD.on && preAuto && !preHold && !preload && screen === 'detail' && current && detailDone === current.id && !pick.loading &&
     document.activeElement === $('openBtn') && window.SiteControl && window.SiteControl.preStart && !window.SiteControl.pre;
+}
+// Once per visit to a title, right when it opens: the TV shows the empty website until it answers
+// (a dark moment), so that belongs to the change of screens and not in the middle of the title page.
+// Meanwhile (hush) the title page stays dark, so it doesn't show up, vanish and come back.
+// Later (after watching, or another season) nothing is loaded until Play is pressed.
+let slow = 0, hushTimer = null;
+function hush(on) {
+  clearTimeout(hushTimer);
+  document.body.classList.toggle('hush', on);
+  if (on) hushTimer = setTimeout(() => hush(false), 1500);
 }
 function planPreload() {
   clearTimeout(preTimer);
-  if (current && canPreload()) preTimer = setTimeout(startPreload, preSeen === current.id ? PRELOAD.againMs : PRELOAD.afterMs);
+  if (current && canPreload()) preTimer = setTimeout(startPreload, PRELOAD.afterMs);
 }
 async function startPreload(now) {       // now = Play was pressed already: don't wait for anything
   clearTimeout(preTimer);
@@ -574,7 +587,7 @@ async function startPreload(now) {       // now = Play was pressed already: don'
   const t = current, s = pick.season, e = pick.episode, p = preload = { key: preKeyOf(t, s, e), opened: false, wanted: !!now };
   let settled;
   p.opening = new Promise(r => { settled = r; });
-  preSeen = t.id;
+  preAuto = false;
   const alive = () => preload === p && current && current.id === t.id && (screen === 'detail' || p.wanted);
   try {
     const c = await config(), tmpl = t.isTv ? c.openUrlTv : c.openUrl, copy = await copyScreen(window.SiteControl.room(), now ? 250 : 1200);
@@ -582,7 +595,7 @@ async function startPreload(now) {       // now = Play was pressed already: don'
     if (!tmpl || !alive()) throw 0;
     await prepareNext(t, s, e, copy);
     if (!alive()) throw 0;
-    window.SiteControl.preStart();
+    window.SiteControl.preStart(t.title, t.plot);
     p.opened = true;
     p.sig = titleSig();
     p.done = new Promise(res => { pendingOpen = res; });
@@ -593,8 +606,11 @@ async function startPreload(now) {       // now = Play was pressed already: don'
     const j = await (await fetch('api/open?async=1&url=' + encodeURIComponent(fillUrl(tmpl, t.id, s, e)), { cache: 'no-store' })).json();
     if (!j.started && pendingOpen) { pendingOpen(j); pendingOpen = null; }
     settled();
+    // The website takes too long to appear: back to the normal page (after two of those: no more
+    // preloading until the app starts again).
+    setTimeout(() => { if (preload === p && !p.seen && !p.wanted) { if (++slow > 1) PRELOAD.on = false; cancelPreload(); } }, PRELOAD.slowMs);
     setTimeout(() => { if (preload === p) { preHold = true; cancelPreload(); } }, PRELOAD.maxMs);
-  } catch (x) { if (preload === p) preload = null; settled(); }
+  } catch (x) { if (preload === p) preload = null; settled(); hush(false); }
 }
 function cancelPreload() {
   clearTimeout(preTimer);
@@ -1632,6 +1648,8 @@ async function openDetail(r, fromMore) {
     $('seasons').dataset.sig = ''; $('more').dataset.sig = '';
     if (r.isTv) loadEpisodes();
   }
+  preAuto = true;
+  hush(PRELOAD.on && !!(window.SiteControl && window.SiteControl.preStart));
   renderDetail({ ...current, loading: !current.plot });
   show('detail');
   $('openBtn').focus({ preventScroll: true });
@@ -1818,7 +1836,7 @@ document.addEventListener('keydown', e => {
 let myVersion = null, newVersion = false, lastKeyAt = Date.now(), awayAt = 0, versionBusy = false;
 document.addEventListener('keydown', () => { lastKeyAt = Date.now(); }, true);
 async function checkVersion() {
-  if (versionBusy) return;
+  if (versionBusy || replaced) return;
   versionBusy = true;
   try {
     const r = await fetch('index.html?t=' + Date.now(), { method: 'HEAD', cache: 'no-store' });
@@ -1839,7 +1857,35 @@ function updateIfIdle() {
   if (document.hidden || back || (screen === 'search' && !q.value && Date.now() - lastKeyAt > 60000)) reloadApp();
 }
 // (a preloaded website is closed first; the time limit is for when the app never answers)
-const reloadApp = () => Promise.race([cancelPreload(), new Promise(r => setTimeout(r, 1500))]).then(() => location.reload());
+const reloadApp = () => Promise.race([cancelPreload(), new Promise(r => setTimeout(r, 1500))]).then(startAgain);
+// The app doesn't let its page load itself again. So the new version runs in a frame over this one,
+// which only passes on what the app says (siteEvent, onTvBack). In that frame, reloading works.
+let replaced = false;
+function startAgain() {
+  if (window !== window.top) return location.reload();
+  if (replaced) return;
+  replaced = true;
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;border:0;margin:0;z-index:2147483647;background:#0d0f12;opacity:0';
+  f.allow = 'autoplay; fullscreen; encrypted-media';
+  let up = false;
+  const go = () => {
+    const w = f.contentWindow;
+    if (up || !w || typeof w.siteEvent !== 'function' || typeof w.onTvBack !== 'function') return;
+    up = true;
+    stopVideo();
+    for (const x of [...document.body.children]) if (x !== f) x.style.setProperty('display', 'none', 'important');
+    window.siteEvent = ev => f.contentWindow.siteEvent && f.contentWindow.siteEvent(ev);
+    window.onTvBack = () => f.contentWindow.onTvBack && f.contentWindow.onTvBack();
+    window.addEventListener('focus', () => f.contentWindow.focus());
+    f.style.opacity = 1;
+    f.focus(); w.focus();
+  };
+  f.onload = go;
+  setTimeout(() => { if (!up) { f.remove(); replaced = false; } }, 20000);       // (offline: stay)
+  f.src = 'index.html?t=' + Date.now();
+  document.body.append(f);
+}
 document.addEventListener('visibilitychange', () => { if (!document.hidden) awayAt = Date.now(); else cancelPreload(); checkVersion(); });
 setInterval(checkVersion, 4 * 60000);
 fetch('api/site?op=close', { cache: 'no-store' }).catch(() => {});     // (left open by an earlier load of this page)
