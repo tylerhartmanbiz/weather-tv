@@ -648,6 +648,7 @@ video.addEventListener('error', () => { if (screen !== 'loader' && !hls) recover
 // 20 s before an episode ends (the credits) a "Next episode" box counts down; OK plays it now,
 // Back keeps watching. Works in the app's player, and in the website when the app passes on
 // "the video is ending" (site-nav.js -> app -> here; app versions from Dec 2026).
+let lastSkip = 0;
 let upNext = null, watching = null, autoNextPending = false, checks = [], siteShownAt = 0;
 function nearEndAfterMs() {        // the signal only counts once the episode could be near its end
   const ep = watching && (pick.episodes || []).find(e => e.episode === watching.episode && pick.season === watching.season);
@@ -844,7 +845,7 @@ fetch('browse.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json()).
     more: /^browse\/[a-z0-9-]+\.json$/.test(r.more || '') ? r.more : null,
   })).filter(r => r.items.length).slice(0, 20);
   for (const r of browse) for (const x of r.items) if (x.poster) knownPosters.set(x.id, x);
-  if (screen === 'search' && !q.value.trim() && !homeEl.contains(document.activeElement)) renderHome();
+  homeReady();
 }).catch(() => {});
 
 function card(item, badge) {
@@ -892,14 +893,32 @@ function nearGridEnd(c) {        // within the last 2 lines of what's shown: add
   const row = c.closest('.genre');
   if (row && [...row.children].indexOf(c) >= row.children.length - 12) moreGrid();
 }
+function addForYou() {               // picked from what you watch, favorite and open; always on top
+  const mine = forYou();
+  if (mine.length < 6) return false;
+  const row = el('div', 'row foryou');
+  mine.forEach(x => { const c = card(x); row.append(c); needPoster(c); });
+  homeEl.prepend(el('div', 'rowt', 'For you'), row);
+  return true;
+}
+// Something for the home screen arrived (favorites, genres, the For you data). Right after the
+// app opens the first row is selected (For you as soon as it's there), until a key is pressed.
+let starting = true;
+document.addEventListener('keydown', () => { starting = false; }, true);
+function homeReady() {
+  if (screen !== 'search' || q.value.trim()) return;
+  if (starting || !homeEl.contains(document.activeElement)) {
+    renderHome();
+    const first = starting && homeRows()[0];
+    if (first) { focusRow(first); $('search').scrollTop = 0; }
+  } else if (!homeEl.querySelector('.foryou') && addForYou()) {
+    document.activeElement.scrollIntoView({ block: 'center' });      // keep your place
+  }
+}
 function renderHome() {
   homeEl.textContent = '';
   homeEl.classList.remove('hide');
-  const mine = forYou();                    // picked from what you watch, favorite and open
-  if (mine.length >= 6) {
-    const row = section('For you', el('div', 'row'));
-    mine.forEach(x => { const c = card(x); row.append(c); needPoster(c); });
-  }
+  addForYou();
   if (favs.length) {
     const row = section('★ Favorites', el('div', 'row'));
     favs.forEach(f => { const c = card(f); row.append(c); needPoster(c); });
@@ -1241,7 +1260,7 @@ function loadCatalog() {
       });
       catalogMap = new Map(catalog.map(x => [x.id, x]));
       if (screen === 'detail' && current) renderMore(current);
-      if (screen === 'search' && !q.value.trim() && !homeEl.contains(document.activeElement)) renderHome();
+      homeReady();
     }).catch(() => { catalog = []; catalogMap = new Map(); });
   return catalogLoading;
 }
@@ -1570,6 +1589,10 @@ document.addEventListener('keydown', e => {
   if (upNext && upNext.where === 'player' && (k === 'Enter' || k === ' ')) { e.preventDefault(); playNext(); return; }
   if (k === 'ArrowUp') { e.preventDefault(); openSearch(); return; }
   if (opened) {
+    if (e.repeat && (k === 'ArrowRight' || k === 'ArrowLeft')) {   // held: 10 s, 4 times a second
+      if (Date.now() - lastSkip < 230) { e.preventDefault(); return; }
+    }
+    lastSkip = Date.now();
     if (k === 'ArrowRight') video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 10);
     else if (k === 'ArrowLeft') video.currentTime = Math.max(0, video.currentTime - 10);
     else if (k === 'Enter' || k === ' ' || k === 'MediaPlayPause') video.paused ? video.play() : video.pause();
@@ -1635,11 +1658,11 @@ window.onTvBack = () => {
 
 // ---------- start: default video list if there is one, otherwise straight to search ----------
 loadCatalog();
-loadFavs().then(loadProgress).then(loadHistory).then(() => { if (screen === 'search' && !q.value.trim() && !homeEl.contains(document.activeElement)) renderHome(); });
+loadFavs().then(loadProgress).then(loadHistory).then(() => { homeReady(); });
 fetch('videos.json?t=' + Date.now(), { cache: 'no-store' })
   .then(r => r.json())
   .then(d => { videos = safeVideos(d); if (!videos.length) throw new Error('no videos'); play(0); })
-  .catch(() => openSearch());
+  .catch(() => { if (starting) { show('search'); showHome(true); homeReady(); } else openSearch(); });
 </script>
 </body>
 </html>

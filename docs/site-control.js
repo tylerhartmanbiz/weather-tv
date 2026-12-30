@@ -10,7 +10,7 @@
 //   button mode   no cursor: arrows jump between the site's own buttons (play, timeline, captions,
 //                 settings...), like a TV browser. On a timeline / volume slider, ◀ ▶ change it
 //                 and ▲ ▼ leave it (OK on a slider: ◀ ▶ go past it). OK presses the outlined button.
-//                 ⏪ ⏩ rewind / fast-forward the video (both modes; held = faster). Menu ☰ removes
+//                 ⏪ ⏩ rewind / fast-forward the video (both modes; held = keeps going). Menu ☰ removes
 //                 whatever lies on top of the video (press again to put it back).
 //                 How it finds the buttons: site-nav.js, which the app puts into the website. That
 //                 file also removes overlays (popups, ad layers over the video) in both modes.
@@ -233,10 +233,18 @@
     const why = window.nextEpisodeNow ? window.nextEpisodeNow() : 'No next episode';
     if (why) note(why);
   }
+  // A held key repeats faster than the page may handle it: repeats are dropped while one is still
+  // on its way, so nothing keeps moving after you let go.
+  let keyBusy = false;
+  function pageKey(k, code) {
+    if (k.repeat > 0 && keyBusy) return;
+    keyBusy = true;
+    cmd('key', { code }).then(() => { keyBusy = false; });
+  }
   function onButtonsKey(k) {     // button mode: real key presses on the page
     switch (k.key) {
       case 'left': case 'right': case 'up': case 'down':
-        if (k.down) cmd('key', { code: k.key });   // held = repeats (e.g. keeps seeking)
+        if (k.down) pageKey(k, k.key);   // held = repeats (e.g. keeps seeking)
         break;
       case 'ok':
         if (!k.down) okAction(() => cmd('key', { code: 'enter' }));
@@ -244,8 +252,8 @@
       case 'playpause':
         if (k.down && k.repeat === 0) cmd('key', { code: 'space' });
         break;
-      case 'rewind': case 'forward':                 // ⏪ ⏩: rewind / fast-forward the video (held = faster)
-        if (k.down) cmd('key', { code: k.key === 'rewind' ? 'pageup' : 'pagedown' });
+      case 'rewind': case 'forward':                 // ⏪ ⏩: rewind / fast-forward the video (held = keeps going)
+        if (k.down) pageKey(k, k.key === 'rewind' ? 'pageup' : 'pagedown');
         break;
       case 'back':
         if (!k.down) backPressed();
@@ -283,7 +291,7 @@
         }
         break;
       case 'rewind': case 'forward':        // ⏪ ⏩: rewind / fast-forward the video (newer app)
-        if (k.down && state.nav) cmd('key', { code: k.key === 'rewind' ? 'pageup' : 'pagedown' });
+        if (k.down && state.nav) pageKey(k, k.key === 'rewind' ? 'pageup' : 'pagedown');
         break;
       case 'playpause':                     // also grabs / lets go
         if (k.down && k.repeat === 0) cmd(holding ? 'up' : 'down');

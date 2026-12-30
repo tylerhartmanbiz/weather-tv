@@ -376,14 +376,14 @@
     if (d[MSG] === 'pp' && ev.source === window.parent) playPauseHere();
     else if (d[MSG] === 'pptop' && TOP) playPauseHere();
   });
-  // Held down (presses close together): bigger steps. 10 s, then 20, 30, then 60 s.
-  let lastSeek = 0, seekRun = 0;
+  // One press = 10 s. Held = 10 s about 4 times a second, always the same pace (5 s of holding is
+  // a bit over 3 minutes): the remote repeats a held key far faster than that, the rest is dropped.
+  let lastSeek = 0;
   function seek(dir) {
     const now = Date.now();
-    seekRun = now - lastSeek < 450 ? seekRun + 1 : 0;
+    if (now - lastSeek < 230) return;
     lastSeek = now;
-    const step = seekRun < 3 ? 10 : seekRun < 8 ? 20 : seekRun < 15 ? 30 : 60;
-    const delta = dir < 0 ? -step : step;
+    const delta = dir < 0 ? -10 : 10;
     if (TOP) seekHere(delta); else window.top.postMessage({ [MSG]: 'seektop', delta }, '*');
   }
   window.addEventListener('message', ev => {
@@ -456,7 +456,7 @@
     const steps = onTimeline() ? ['up', 'down'] : [way];
     let i = 0, moves = 0;
     const next = () => {
-      if (i < steps.length) { move(steps[i++], null); moves++; ring(); return setTimeout(next, 180); }
+      if (i < steps.length) { move(steps[i++], null); moves++; ring(); return setTimeout(next, 40); }
       if (onTimeline()) {
         if (moves < 2) { steps.push('up', 'down'); return next(); }     // always at least two moves
         toTimelineBusy = false; return;
@@ -471,7 +471,10 @@
   }
   document.addEventListener('play', ev => {
     if (!buttonsOn || !isMovie(ev.target)) return;
-    setTimeout(goToTimeline, 400);                 // let the player show its controls first
+    // Right away; some players only add their controls a moment later, so look again until then.
+    let tries = 0;
+    const look = () => { if (timelineHere()) goToTimeline(); else if (tries++ < 20) setTimeout(look, 80); };
+    setTimeout(look, 30);
   }, true);
 
   // ---------- tell the app when the episode is ending (for autoplay of the next one) ----------
